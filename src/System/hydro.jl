@@ -1,41 +1,50 @@
 # CLASS Hydro -----------------------------------------------------------------------
 
-function Hydro(d::Dict{String,Any}, buses::Buses, e::CompositeException)
-    valid = validate_schema!(
-        d, HYDRO_SCHEMA, e; entity_label = "Hydro $(get(d, "id", "?"))"
+function Hydro(d::Dict{String,Any})
+    label = "Hydro $(get(d, "id", "?"))"
+    assert_keys(d, HYDRO_SCHEMA; label)
+    assert_types!(d, HYDRO_SCHEMA; label)
+    d["min_storage"] <= d["max_storage"] || error(
+        "$label - max_storage ($(d["max_storage"])) must be >= min_storage ($(d["min_storage"]))",
     )
-
-    bus_ref = valid ? __validate_hydro_content!(d, buses, e) : nothing
-    valid_content = bus_ref !== nothing
-
-    return if valid_content
-        Hydro(
-            d["id"],
-            d["downstream_id"],
-            d["name"],
-            d["bus_id"],
-            d["productivity"],
-            d["initial_storage"],
-            d["min_storage"],
-            d["max_storage"],
-            d["min_generation"],
-            d["max_generation"],
-            d["spillage_penalty"],
-            bus_ref,
-        )
-    else
-        nothing
-    end
+    d["min_storage"] <= d["initial_storage"] <= d["max_storage"] || error(
+        "$label - initial_storage ($(d["initial_storage"])) not in [$(d["min_storage"]), $(d["max_storage"])]",
+    )
+    d["min_generation"] <= d["max_generation"] || error(
+        "$label - max_generation ($(d["max_generation"])) must be >= min_generation ($(d["min_generation"]))",
+    )
+    return Hydro(
+        d["id"],
+        d["downstream_id"],
+        d["name"],
+        d["bus_id"],
+        d["productivity"],
+        d["initial_storage"],
+        d["min_storage"],
+        d["max_storage"],
+        d["min_generation"],
+        d["max_generation"],
+        d["spillage_penalty"],
+    )
 end
 
 # CLASS Hydros -----------------------------------------------------------------------
 
-function Hydros(d::Dict{String,Any}, buses::Buses, e::CompositeException)
-    valid_internals = __build_hydros_internals_from_dicts!(d, buses, e)
-    valid_keys_types = valid_internals && __validate_hydros_keys_types!(d, e)
-    valid_consistency = valid_keys_types && __validate_hydros_consistency!(d, e)
+function Hydros(d::Dict{String,Any})
+    label = "hydros"
+    __load_entities_file!(d; label)
+    assert_keys(d, HYDROS_SCHEMA; label)
+    assert_types!(d, HYDROS_SCHEMA; label)
+    entities = Hydro[Hydro(entity) for entity in d["entities"]]
+    return Hydros(entities, __hydro_topology(entities))
+end
 
-    return valid_consistency ? Hydros(d["entities"], d["topology"]) : nothing
+function __hydro_topology(entities::Vector{Hydro})::DiGraph
+    g = DiGraph(length(entities))
+    for h in entities
+        h.downstream_id == 0 || add_edge!(g, h.id, h.downstream_id)
+    end
+    return g
 end
 
 # GENERAL METHODS --------------------------------------------------------------------------
@@ -104,58 +113,4 @@ See also: [`upstream`](@ref), [`Hydros`](@ref)
 function downstream(id::Integer, hydros::Hydros)
     downstream_id = outneighbors(hydros.topology, id)
     return length(downstream_id) == 0 ? nothing : @view hydros.entities[downstream_id[1]]
-end
-
-function __build_hydro_entities!(
-    d::Dict{String,Any}, buses::Buses, e::CompositeException
-)::Bool
-    hydros = d["entities"]
-    entities = Hydro[]
-    valid = true
-    for i in eachindex(hydros)
-        entity = Hydro(hydros[i], buses, e)
-        if entity !== nothing
-            push!(entities, entity)
-        end
-        valid = valid && entity !== nothing
-    end
-    d["entities"] = entities
-    return valid
-end
-
-function __build_hydro_topology!(d::Dict{String,Any})::Bool
-    entities = d["entities"]
-    g = DiGraph(length(entities))
-    for hydro in entities
-        hydro_id = hydro.id
-        downstream_id = hydro.downstream_id
-        if downstream_id !== 0
-            add_edge!(g, hydro_id, downstream_id)
-        end
-    end
-    d["topology"] = g
-    return true
-end
-
-function __build_hydros!(d::Dict{String,Any}, buses::Buses, e::CompositeException)::Bool
-    valid_key_types = __validate_hydros_main_key_type!(d, e)
-    if !valid_key_types
-        return false
-    end
-
-    hydros_d = d["hydros"]
-
-    valid_key_types = __validate_hydros_keys_types_before_build!(hydros_d, e)
-    if !valid_key_types
-        return false
-    end
-
-    d["hydros"] = Hydros(hydros_d, buses, e)
-    return d["hydros"] !== nothing
-end
-
-function __cast_hydros_internals_from_files!(
-    d::Dict{String,Any}, e::CompositeException
-)::Bool
-    return __cast_system_entities_content!(d, "hydros", e)
 end

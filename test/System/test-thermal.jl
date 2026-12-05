@@ -1,6 +1,6 @@
 import SDDPlab: System
 
-DICT = Dict(
+DICT = Dict{String,Any}(
     "id" => 1,
     "name" => "UTE1",
     "bus_id" => 1,
@@ -9,72 +9,140 @@ DICT = Dict(
     "cost" => 100.0,
 )
 
-BUSES_DICT = Dict{String,Any}(
-    "entities" => [
-        Dict("id" => 1, "name" => "SE", "deficit_cost" => 1000.0),
-        Dict("id" => 2, "name" => "NE", "deficit_cost" => 1000.0),
-    ],
-)
-
-BUSES = System.Buses(BUSES_DICT, CompositeException())
-
 @testset "system-thermal" begin
     @testset "thermal-valid" begin
-        d, e = __renew(DICT)
-        @test typeof(System.Thermal(d, BUSES, e)) === System.Thermal
-    end
-
-    @testset "thermal-invalid-id" begin
-        d, e = __renew(DICT)
-        d = __modif_key(d, "bus_id", 3)
-        @test System.Thermal(d, BUSES, e) === nothing
+        d = deepcopy(DICT)
+        @test System.Thermal(d) isa System.Thermal
     end
 
     @testset "thermal-nonexistent-name" begin
-        d, e = __renew(DICT)
-        d = __remove_key(d, "name")
-        @test System.Thermal(d, BUSES, e) === nothing
+        d = deepcopy(DICT)
+        delete!(d, "name")
+        @test_throws r"Thermal 1 - key 'name' not found" System.Thermal(d)
+    end
+
+    @testset "thermal-missing-id" begin
+        d = deepcopy(DICT)
+        delete!(d, "id")
+        @test_throws r"Thermal \? - key 'id' not found" System.Thermal(d)
     end
 
     # --- Schema boundary tests ---
 
     @testset "thermal-boundary-id-zero-fails" begin
-        d, e = __renew(DICT)
-        d = __modif_key(d, "id", 0)
-        thermal = System.Thermal(d, BUSES, e)
-        @test thermal === nothing
-        @test length(e) > 0
+        d = deepcopy(DICT)
+        d["id"] = 0
+        @test_throws r"Thermal 0 - id \(0\) must be positive" System.Thermal(d)
     end
 
     @testset "thermal-boundary-id-one-passes" begin
-        d, e = __renew(DICT)
-        d = __modif_key(d, "id", 1)
-        thermal = System.Thermal(d, BUSES, e)
-        @test typeof(thermal) === System.Thermal
+        d = deepcopy(DICT)
+        d["id"] = 1
+        @test System.Thermal(d) isa System.Thermal
     end
 
     @testset "thermal-invalid-negative-cost" begin
-        d, e = __renew(DICT)
-        d = __modif_key(d, "cost", -10.0)
-        thermal = System.Thermal(d, BUSES, e)
-        @test thermal === nothing
-        @test length(e) > 0
+        d = deepcopy(DICT)
+        d["cost"] = -1.0
+        @test_throws r"Thermal 1 - cost \(-1\.0\) must be non-negative" System.Thermal(d)
     end
 
+    @testset "thermal-invalid-bus-id-type" begin
+        d = deepcopy(DICT)
+        d["bus_id"] = "one"
+        @test_throws r"Thermal 1 - .*bus_id" System.Thermal(d)
+    end
+
+    # --- Cross-field checks ---
+
     @testset "thermal-invalid-min-greater-than-max-generation" begin
-        d, e = __renew(DICT)
-        d = __modif_key(d, "min_generation", 500.0)
-        d = __modif_key(d, "max_generation", 100.0)
-        thermal = System.Thermal(d, BUSES, e)
-        @test thermal === nothing
-        @test length(e) > 0
+        d = deepcopy(DICT)
+        d["min_generation"] = 500.0
+        d["max_generation"] = 100.0
+        @test_throws r"Thermal 1 - max_generation \(100\.0\) must be >= min_generation \(500\.0\)" System.Thermal(
+            d
+        )
     end
 
     @testset "thermal-zero-generation-valid" begin
-        d, e = __renew(DICT)
-        d = __modif_key(d, "min_generation", 0.0)
-        d = __modif_key(d, "max_generation", 0.0)
-        thermal = System.Thermal(d, BUSES, e)
-        @test typeof(thermal) === System.Thermal
+        d = deepcopy(DICT)
+        d["min_generation"] = 0.0
+        d["max_generation"] = 0.0
+        @test System.Thermal(d) isa System.Thermal
+    end
+
+    # --- Thermals collection ---
+
+    @testset "thermals-inline" begin
+        d = Dict{String,Any}(
+            "entities" => [
+                deepcopy(DICT),
+                merge(deepcopy(DICT), Dict{String,Any}("id" => 2, "name" => "UTE2")),
+            ],
+        )
+        thermals = System.Thermals(d)
+        @test thermals isa System.Thermals
+        @test System.get_ids(thermals) == [1, 2]
+    end
+
+    @testset "thermals-inline-invalid-entity" begin
+        invalid = merge(deepcopy(DICT), Dict{String,Any}("id" => 2))
+        delete!(invalid, "name")
+        d = Dict{String,Any}("entities" => [deepcopy(DICT), invalid])
+        @test_throws r"Thermal 2 - key 'name' not found" System.Thermals(d)
+    end
+
+    @testset "thermals-missing-entities" begin
+        @test_throws r"thermals - key 'entities' not found" System.Thermals(
+            Dict{String,Any}()
+        )
+    end
+
+    @testset "thermals-from-file" begin
+        cd(example_data_dir) do
+            d = Dict{String,Any}("file" => "thermals.csv")
+            thermals = System.Thermals(d)
+            @test thermals isa System.Thermals
+            @test System.get_ids(thermals) == [1, 2]
+            @test [t.name for t in thermals.entities] == ["UTE1", "UTE2"]
+            @test [t.cost for t in thermals.entities] == [5.0, 10.0]
+        end
+    end
+
+    @testset "thermals-from-file-missing-file" begin
+        cd(example_data_dir) do
+            d = Dict{String,Any}("file" => "missing.csv")
+            @test_throws r"missing\.csv not found!" System.Thermals(d)
+        end
+    end
+
+    # --- check_consistency ---
+
+    @testset "thermals-check-consistency-valid" begin
+        d = Dict{String,Any}(
+            "entities" => [
+                deepcopy(DICT),
+                merge(deepcopy(DICT), Dict{String,Any}("id" => 2, "name" => "UTE2")),
+            ],
+        )
+        @test isnothing(System.check_consistency(System.Thermals(d)))
+    end
+
+    @testset "thermals-check-consistency-duplicate-ids" begin
+        d = Dict{String,Any}(
+            "entities" =>
+                [deepcopy(DICT), merge(deepcopy(DICT), Dict{String,Any}("name" => "UTE2"))],
+        )
+        thermals = System.Thermals(d)
+        @test_throws r"Thermal ids must be unique" System.check_consistency(thermals)
+    end
+
+    @testset "thermals-check-consistency-duplicate-names" begin
+        d = Dict{String,Any}(
+            "entities" =>
+                [deepcopy(DICT), merge(deepcopy(DICT), Dict{String,Any}("id" => 2))],
+        )
+        thermals = System.Thermals(d)
+        @test_throws r"Thermal names must be unique" System.check_consistency(thermals)
     end
 end

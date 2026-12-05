@@ -320,6 +320,9 @@ function add_system_objective!(
     num_hydros = length(hydros)
     num_thermals = length(thermals)
     K = length(tau_k)
+    hydro_deficit_cost = [
+        buses[findfirst(b -> b.id == h.bus_id, buses)].deficit_cost for h in hydros
+    ]
 
     penalty = _inflow_penalty_expr(m, method, tau_k, scaling)
 
@@ -335,8 +338,8 @@ function add_system_objective!(
                 lines[n].exchange_penalty * m[REVERSE_EXCHANGE][n, k] for n in 1:num_lines
             ) +
             tau_k[k] * sum(
-                hydros[n].bus[].deficit_cost * 1.0001 * m[HYDRO_MIN_GENERATION_SLACK][n, k]
-                for n in 1:num_hydros
+                hydro_deficit_cost[n] * 1.0001 * m[HYDRO_MIN_GENERATION_SLACK][n, k] for
+                n in 1:num_hydros
             ) +
             tau_k[k] *
             sum(hydros[n].spillage_penalty * m[SPILLAGE][n, k] for n in 1:num_hydros) for

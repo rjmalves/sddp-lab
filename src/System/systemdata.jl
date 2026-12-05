@@ -1,24 +1,28 @@
+# SCHEMA --------------------------------------------------------------------------------------
+
+const SYSTEM_SCHEMA = [
+    FieldRule("buses", Dict{String,Any}),
+    FieldRule("lines", Dict{String,Any}),
+    FieldRule("hydros", Dict{String,Any}),
+    FieldRule("thermals", Dict{String,Any}),
+]
 
 # CLASS SystemData -----------------------------------------------------------------------
 
-function SystemData(d::Dict{String,Any}, e::CompositeException)
-    valid_internals = __build_system_internals_from_dicts!(d, e)
-    valid_keys_types = valid_internals && __validate_system_keys_types!(d, e)
-    valid_content = valid_keys_types && __validate_system_content!(d, e)
-    valid_consistency = valid_content && __validate_system_consistency!(d, e)
-
-    return if valid_consistency
-        SystemData(d["buses"], d["lines"], d["hydros"], d["thermals"])
-    else
-        nothing
-    end
+function SystemData(d::Dict{String,Any})
+    label = "system"
+    assert_keys(d, SYSTEM_SCHEMA; label)
+    assert_types!(d, SYSTEM_SCHEMA; label)
+    buses = Buses(d["buses"])
+    lines = Lines(d["lines"])
+    hydros = Hydros(d["hydros"])
+    thermals = Thermals(d["thermals"])
+    system = SystemData(buses, lines, hydros, thermals)
+    check_consistency(system)
+    return system
 end
 
-function SystemData(filename::String, e::CompositeException)
-    d = read_jsonc(filename, e)
-    valid = d !== nothing && __cast_system_internals_from_files!(d, e)
-    return valid ? SystemData(d, e) : nothing
-end
+SystemData(filename::String) = SystemData(read_jsonc(filename))
 
 # GENERAL METHODS --------------------------------------------------------------------------
 

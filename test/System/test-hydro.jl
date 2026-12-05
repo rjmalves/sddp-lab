@@ -1,6 +1,8 @@
 import SDDPlab: System
 
-DICT = Dict(
+using Graphs
+
+DICT = Dict{String,Any}(
     "id" => 1,
     "name" => "UHE1",
     "downstream_id" => 0,
@@ -14,91 +16,200 @@ DICT = Dict(
     "spillage_penalty" => 0.01,
 )
 
-BUSES_DICT = Dict{String,Any}(
-    "entities" => [
-        Dict("id" => 1, "name" => "SE", "deficit_cost" => 1000.0),
-        Dict("id" => 2, "name" => "NE", "deficit_cost" => 1000.0),
-    ],
-)
-
-BUSES = System.Buses(BUSES_DICT, CompositeException())
-
 @testset "system-hydro" begin
     @testset "hydro-valid" begin
-        d, e = __renew(DICT)
-        @test typeof(System.Hydro(d, BUSES, e)) === System.Hydro
-    end
-
-    @testset "hydro-invalid-id" begin
-        d, e = __renew(DICT)
-        d = __modif_key(d, "bus_id", 3)
-        @test System.Hydro(d, BUSES, e) === nothing
+        d = deepcopy(DICT)
+        @test System.Hydro(d) isa System.Hydro
     end
 
     @testset "hydro-nonexistent-name" begin
-        d, e = __renew(DICT)
-        d = __remove_key(d, "name")
-        @test System.Hydro(d, BUSES, e) === nothing
+        d = deepcopy(DICT)
+        delete!(d, "name")
+        @test_throws r"Hydro 1 - key 'name' not found" System.Hydro(d)
+    end
+
+    @testset "hydro-missing-id" begin
+        d = deepcopy(DICT)
+        delete!(d, "id")
+        @test_throws r"Hydro \? - key 'id' not found" System.Hydro(d)
     end
 
     # --- Schema boundary tests ---
 
     @testset "hydro-boundary-id-zero-fails" begin
-        d, e = __renew(DICT)
-        d = __modif_key(d, "id", 0)
-        hydro = System.Hydro(d, BUSES, e)
-        @test hydro === nothing
-        @test length(e) > 0
+        d = deepcopy(DICT)
+        d["id"] = 0
+        @test_throws r"Hydro 0 - id \(0\) must be positive" System.Hydro(d)
     end
 
     @testset "hydro-boundary-id-one-passes" begin
-        d, e = __renew(DICT)
-        d = __modif_key(d, "id", 1)
-        hydro = System.Hydro(d, BUSES, e)
-        @test typeof(hydro) === System.Hydro
+        d = deepcopy(DICT)
+        d["id"] = 1
+        @test System.Hydro(d) isa System.Hydro
     end
 
     @testset "hydro-invalid-negative-productivity" begin
-        d, e = __renew(DICT)
-        d = __modif_key(d, "productivity", -1.0)
-        hydro = System.Hydro(d, BUSES, e)
-        @test hydro === nothing
-        @test length(e) > 0
-    end
-
-    @testset "hydro-invalid-initial-storage-out-of-bounds" begin
-        d, e = __renew(DICT)
-        d = __modif_key(d, "initial_storage", 200.0)
-        hydro = System.Hydro(d, BUSES, e)
-        @test hydro === nothing
-        @test length(e) > 0
-    end
-
-    @testset "hydro-invalid-min-greater-than-max-storage" begin
-        d, e = __renew(DICT)
-        d = __modif_key(d, "min_storage", 200.0)
-        d = __modif_key(d, "max_storage", 50.0)
-        hydro = System.Hydro(d, BUSES, e)
-        @test hydro === nothing
-        @test length(e) > 0
-    end
-
-    @testset "hydro-invalid-min-greater-than-max-generation" begin
-        d, e = __renew(DICT)
-        d = __modif_key(d, "min_generation", 500.0)
-        d = __modif_key(d, "max_generation", 100.0)
-        hydro = System.Hydro(d, BUSES, e)
-        @test hydro === nothing
-        @test length(e) > 0
+        d = deepcopy(DICT)
+        d["productivity"] = -1.0
+        @test_throws r"Hydro 1 - productivity \(-1\.0\) must be non-negative" System.Hydro(
+            d
+        )
     end
 
     @testset "hydro-invalid-negative-downstream-id" begin
-        d, e = __renew(DICT)
-        d = __modif_key(d, "downstream_id", -1)
-        hydro = System.Hydro(d, BUSES, e)
-        @test hydro === nothing
-        @test length(e) > 0
+        d = deepcopy(DICT)
+        d["downstream_id"] = -1
+        @test_throws r"Hydro 1 - downstream_id \(-1\) must be non-negative" System.Hydro(d)
     end
 
-    # TODO - testar downstream_id/grafo
+    @testset "hydro-invalid-bus-id-type" begin
+        d = deepcopy(DICT)
+        d["bus_id"] = "one"
+        @test_throws r"Hydro 1 - .*bus_id" System.Hydro(d)
+    end
+
+    # --- Cross-field checks ---
+
+    @testset "hydro-invalid-initial-storage-out-of-bounds" begin
+        d = deepcopy(DICT)
+        d["initial_storage"] = 150.0
+        @test_throws r"Hydro 1 - initial_storage \(150\.0\) not in \[0\.0, 100\.0\]" System.Hydro(
+            d
+        )
+    end
+
+    @testset "hydro-invalid-min-greater-than-max-storage" begin
+        d = deepcopy(DICT)
+        d["min_storage"] = 200.0
+        d["max_storage"] = 50.0
+        @test_throws r"Hydro 1 - max_storage \(50\.0\) must be >= min_storage \(200\.0\)" System.Hydro(
+            d
+        )
+    end
+
+    @testset "hydro-invalid-min-greater-than-max-generation" begin
+        d = deepcopy(DICT)
+        d["min_generation"] = 500.0
+        d["max_generation"] = 100.0
+        @test_throws r"Hydro 1 - max_generation \(100\.0\) must be >= min_generation \(500\.0\)" System.Hydro(
+            d
+        )
+    end
+
+    @testset "hydro-storage-bounds-checked-before-generation" begin
+        d = deepcopy(DICT)
+        d["min_storage"] = 200.0
+        d["max_storage"] = 50.0
+        d["min_generation"] = 500.0
+        d["max_generation"] = 100.0
+        @test_throws r"Hydro 1 - max_storage .* must be >= min_storage" System.Hydro(d)
+    end
+
+    # --- Hydros collection ---
+
+    @testset "hydros-inline" begin
+        d = Dict{String,Any}(
+            "entities" => [
+                deepcopy(DICT),
+                merge(
+                    deepcopy(DICT),
+                    Dict{String,Any}("id" => 2, "name" => "UHE2", "downstream_id" => 1),
+                ),
+            ],
+        )
+        hydros = System.Hydros(d)
+        @test hydros isa System.Hydros
+        @test System.get_ids(hydros) == [1, 2]
+        @test ne(hydros.topology) == 1
+        @test has_edge(hydros.topology, 2, 1)
+        @test !haskey(d, "topology")
+        @test eltype(d["entities"]) == Dict{String,Any}
+    end
+
+    @testset "hydros-inline-invalid-entity" begin
+        invalid = merge(deepcopy(DICT), Dict{String,Any}("id" => 2))
+        delete!(invalid, "name")
+        d = Dict{String,Any}("entities" => [deepcopy(DICT), invalid])
+        @test_throws r"Hydro 2 - key 'name' not found" System.Hydros(d)
+    end
+
+    @testset "hydros-missing-entities" begin
+        @test_throws r"hydros - key 'entities' not found" System.Hydros(Dict{String,Any}())
+    end
+
+    @testset "hydros-from-file" begin
+        cd(example_data_dir) do
+            d = Dict{String,Any}(
+                "file" => "hydros.csv",
+                "default_values" => Dict{String,Any}("downstream_id" => 0),
+            )
+            hydros = System.Hydros(d)
+            @test hydros isa System.Hydros
+            @test System.get_ids(hydros) == [1]
+            @test hydros.entities[1].name == "UHE1"
+            @test hydros.entities[1].downstream_id == 0
+            @test ne(hydros.topology) == 0
+        end
+    end
+
+    @testset "hydros-from-file-missing-default" begin
+        cd(example_data_dir) do
+            d = Dict{String,Any}("file" => "hydros.csv")
+            @test_throws r"hydros - .*downstream_id" System.Hydros(d)
+        end
+    end
+
+    @testset "hydros-from-file-missing-file" begin
+        cd(example_data_dir) do
+            d = Dict{String,Any}("file" => "missing.csv")
+            @test_throws r"missing\.csv not found!" System.Hydros(d)
+        end
+    end
+
+    # --- check_consistency ---
+
+    @testset "hydros-check-consistency-valid" begin
+        d = Dict{String,Any}(
+            "entities" => [
+                deepcopy(DICT),
+                merge(
+                    deepcopy(DICT),
+                    Dict{String,Any}("id" => 2, "name" => "UHE2", "downstream_id" => 1),
+                ),
+            ],
+        )
+        @test isnothing(System.check_consistency(System.Hydros(d)))
+    end
+
+    @testset "hydros-check-consistency-duplicate-ids" begin
+        d = Dict{String,Any}(
+            "entities" =>
+                [deepcopy(DICT), merge(deepcopy(DICT), Dict{String,Any}("name" => "UHE2"))],
+        )
+        hydros = System.Hydros(d)
+        @test_throws r"Hydro ids must be unique" System.check_consistency(hydros)
+    end
+
+    @testset "hydros-check-consistency-duplicate-names" begin
+        d = Dict{String,Any}(
+            "entities" =>
+                [deepcopy(DICT), merge(deepcopy(DICT), Dict{String,Any}("id" => 2))],
+        )
+        hydros = System.Hydros(d)
+        @test_throws r"Hydro names must be unique" System.check_consistency(hydros)
+    end
+
+    @testset "hydros-check-consistency-cycle" begin
+        d = Dict{String,Any}(
+            "entities" => [
+                merge(deepcopy(DICT), Dict{String,Any}("downstream_id" => 2)),
+                merge(
+                    deepcopy(DICT),
+                    Dict{String,Any}("id" => 2, "name" => "UHE2", "downstream_id" => 1),
+                ),
+            ],
+        )
+        hydros = System.Hydros(d)
+        @test_throws r"Hydro topology must be a DAG" System.check_consistency(hydros)
+    end
 end

@@ -155,39 +155,15 @@ using Graphs
         hydros = System.Hydros(
             [
                 System.Hydro(
-                    1,
-                    0,
-                    "hydro1",
-                    1,
-                    2.0,
-                    25000.0,
-                    0.0,
-                    50000.0,
-                    0.0,
-                    500.0,
-                    1.0,
-                    Ref(buses.entities[1]),
+                    1, 0, "hydro1", 1, 2.0, 25000.0, 0.0, 50000.0, 0.0, 500.0, 1.0
                 ),
                 System.Hydro(
-                    2,
-                    0,
-                    "hydro2",
-                    1,
-                    1.5,
-                    10000.0,
-                    0.0,
-                    20000.0,
-                    0.0,
-                    300.0,
-                    1.0,
-                    Ref(buses.entities[1]),
+                    2, 0, "hydro2", 1, 1.5, 10000.0, 0.0, 20000.0, 0.0, 300.0, 1.0
                 ),
             ],
             Graphs.DiGraph(2),
         )
-        thermals = System.Thermals([
-            System.Thermal(1, "thermal1", 1, 0.0, 100.0, 10.0, Ref(buses.entities[1]))
-        ])
+        thermals = System.Thermals([System.Thermal(1, "thermal1", 1, 0.0, 100.0, 10.0)])
         system = System.SystemData(buses, lines, hydros, thermals)
 
         config = Engines.compute_scaling_factors(system)
@@ -214,9 +190,7 @@ using Graphs
         buses = System.Buses([System.Bus(1, "bus1", 100.0)])
         lines = System.Lines(System.Line[])
         hydros = System.Hydros(System.Hydro[], Graphs.DiGraph(0))
-        thermals = System.Thermals([
-            System.Thermal(1, "thermal1", 1, 0.0, 200.0, 5.0, Ref(buses.entities[1]))
-        ])
+        thermals = System.Thermals([System.Thermal(1, "thermal1", 1, 0.0, 200.0, 5.0)])
         system = System.SystemData(buses, lines, hydros, thermals)
 
         config = Engines.compute_scaling_factors(system)
@@ -238,22 +212,7 @@ using Graphs
         buses = System.Buses([System.Bus(1, "bus1", 0.0)])
         lines = System.Lines(System.Line[])
         hydros = System.Hydros(
-            [
-                System.Hydro(
-                    1,
-                    0,
-                    "hydro1",
-                    1,
-                    1.0,
-                    0.0,
-                    0.0,
-                    0.0,
-                    0.0,
-                    0.0,
-                    0.0,
-                    Ref(buses.entities[1]),
-                ),
-            ],
+            [System.Hydro(1, 0, "hydro1", 1, 1.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0)],
             Graphs.DiGraph(1),
         )
         thermals = System.Thermals(System.Thermal[])
@@ -272,27 +231,12 @@ using Graphs
         buses = System.Buses([System.Bus(1, "bus1", 50.0)])
         lines = System.Lines(System.Line[])
         hydros = System.Hydros(
-            [
-                System.Hydro(
-                    1,
-                    0,
-                    "hydro1",
-                    1,
-                    1.0,
-                    50.0,
-                    0.0,
-                    100.0,
-                    0.0,
-                    60.0,
-                    1.0,
-                    Ref(buses.entities[1]),
-                ),
-            ],
+            [System.Hydro(1, 0, "hydro1", 1, 1.0, 50.0, 0.0, 100.0, 0.0, 60.0, 1.0)],
             Graphs.DiGraph(1),
         )
         thermals = System.Thermals([
-            System.Thermal(1, "thermal1", 1, 0.0, 15.0, 5.0, Ref(buses.entities[1])),
-            System.Thermal(2, "thermal2", 1, 0.0, 15.0, 10.0, Ref(buses.entities[1])),
+            System.Thermal(1, "thermal1", 1, 0.0, 15.0, 5.0),
+            System.Thermal(2, "thermal2", 1, 0.0, 15.0, 10.0),
         ])
         system = System.SystemData(buses, lines, hydros, thermals)
 

@@ -121,8 +121,6 @@ function apply_scaling(system::SystemData, config::ScalingConfig)::SystemData
             l.target_bus_id,
             l.capacity / s_exch,
             l.exchange_penalty * s_exch / (s_cost * s_hgen),
-            Ref(scaled_buses[findfirst(b -> b.id == l.source_bus_id, scaled_buses)]),
-            Ref(scaled_buses[findfirst(b -> b.id == l.target_bus_id, scaled_buses)]),
         ) for l in system.lines.entities
     ]
     new_lines = Lines(scaled_lines)
@@ -140,7 +138,6 @@ function apply_scaling(system::SystemData, config::ScalingConfig)::SystemData
             h.min_generation / s_hgen,
             h.max_generation / s_hgen,
             h.spillage_penalty * s_flow / (s_cost * s_hgen),
-            Ref(scaled_buses[findfirst(b -> b.id == h.bus_id, scaled_buses)]),
         ) for h in system.hydros.entities
     ]
     new_hydros = Hydros(scaled_hydros, system.hydros.topology)
@@ -153,7 +150,6 @@ function apply_scaling(system::SystemData, config::ScalingConfig)::SystemData
             t.min_generation / s_tgen,
             t.max_generation / s_tgen,
             t.cost / s_cost,
-            Ref(scaled_buses[findfirst(b -> b.id == t.bus_id, scaled_buses)]),
         ) for t in system.thermals.entities
     ]
     new_thermals = Thermals(scaled_thermals)

@@ -1,61 +1,21 @@
-# KEYS / TYPES VALIDATORS -------------------------------------------------------------------
+# CONSISTENCY ------------------------------------------------------------------------------
 
-CONFIGURATION_KEYS = ["buses", "lines", "hydros", "thermals"]
-CONFIGURATION_KEY_TYPES = [Buses, Lines, Hydros, Thermals]
-CONFIGURATION_KEY_TYPES_BEFORE_BUILD = [
-    Dict{String,Any}, Dict{String,Any}, Dict{String,Any}, Dict{String,Any}
-]
-
-function __validate_system_keys_types!(d::Dict{String,Any}, e::CompositeException)::Bool
-    keys = CONFIGURATION_KEYS
-    keys_types = CONFIGURATION_KEY_TYPES
-    valid_keys = __validate_keys!(d, keys, e)
-    valid_types = valid_keys && __validate_key_types!(d, keys, keys_types, e)
-    return valid_types
-end
-
-function __validate_system_keys_types_before_build!(
-    d::Dict{String,Any}, e::CompositeException
-)::Bool
-    keys = CONFIGURATION_KEYS
-    keys_types = CONFIGURATION_KEY_TYPES_BEFORE_BUILD
-    valid_keys = __validate_keys!(d, keys, e)
-    valid_types = valid_keys && __validate_key_types!(d, keys, keys_types, e)
-    return valid_types
-end
-
-# CONTENT VALIDATORS -----------------------------------------------------------------------
-
-function __validate_system_content!(d::Dict{String,Any}, e::CompositeException)::Bool
-    return true
-end
-
-# CONSISTENCY VALIDATORS -------------------------------------------------------------------
-
-function __validate_system_consistency!(d::Dict{String,Any}, e::CompositeException)::Bool
-    return true
-end
-
-# HELPER FUNCTIONS ------------------------------------------------------------------------
-
-function __build_system_internals_from_dicts!(
-    d::Dict{String,Any}, e::CompositeException
-)::Bool
-    valid_buses = __build_buses!(d, e)
-    valid_lines = valid_buses && __build_lines!(d, d["buses"], e)
-    valid_hydros = valid_buses && __build_hydros!(d, d["buses"], e)
-    valid_thermals = valid_buses && __build_thermals!(d, d["buses"], e)
-    return valid_lines && valid_hydros && valid_thermals
-end
-
-function __cast_system_internals_from_files!(
-    d::Dict{String,Any}, e::CompositeException
-)::Bool
-    valid_key_types = __validate_system_keys_types_before_build!(d, e)
-    valid_buses = valid_key_types && __cast_buses_internals_from_files!(d, e)
-    valid_lines = valid_key_types && __cast_lines_internals_from_files!(d, e)
-    valid_hydros = valid_key_types && __cast_hydros_internals_from_files!(d, e)
-    valid_thermals = valid_key_types && __cast_thermals_internals_from_files!(d, e)
-
-    return valid_buses && valid_lines && valid_hydros && valid_thermals
+function check_consistency(s::SystemData)
+    check_consistency(s.buses)
+    check_consistency(s.lines)
+    check_consistency(s.hydros)
+    check_consistency(s.thermals)
+    bus_ids = get_ids(s.buses)
+    for l in s.lines.entities, bus_id in (l.source_bus_id, l.target_bus_id)
+        bus_id in bus_ids || error("Line $(l.id) - bus_id ($bus_id) not found in buses")
+    end
+    for h in s.hydros.entities
+        h.bus_id in bus_ids ||
+            error("Hydro $(h.id) - bus_id ($(h.bus_id)) not found in buses")
+    end
+    for t in s.thermals.entities
+        t.bus_id in bus_ids ||
+            error("Thermal $(t.id) - bus_id ($(t.bus_id)) not found in buses")
+    end
+    return nothing
 end

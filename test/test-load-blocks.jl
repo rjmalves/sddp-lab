@@ -30,15 +30,7 @@ function _make_thermal(
     cost::Float64 = 10.0,
     max_gen::Float64 = 100.0,
 )
-    return System.Thermal(
-        id,
-        "thermal$id",
-        buses.entities[bus_idx].id,
-        0.0,
-        max_gen,
-        cost,
-        Ref(buses.entities[bus_idx]),
-    )
+    return System.Thermal(id, "thermal$id", buses.entities[bus_idx].id, 0.0, max_gen, cost)
 end
 
 function _make_hydro(
@@ -63,7 +55,6 @@ function _make_hydro(
         0.0,
         max_gen,
         0.01,
-        Ref(buses.entities[bus_idx]),
     )
 end
 

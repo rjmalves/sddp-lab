@@ -53,8 +53,6 @@ Represents a transmission line connecting two buses.
   - `target_bus_id`: ID of the receiving-end bus.
   - `capacity`: Maximum power flow capacity (MW).
   - `exchange_penalty`: Penalty cost per MW of exchange (currency/MWh).
-  - `source_bus`: Reference to the [`Bus`](@ref) at the source end.
-  - `target_bus`: Reference to the [`Bus`](@ref) at the target end.
 
 See also: [`Lines`](@ref), [`get_lines`](@ref)
 """
@@ -65,9 +63,6 @@ struct Line <: SystemEntity
     target_bus_id::Integer
     capacity::Real
     exchange_penalty::Real
-    # References to other system elements
-    source_bus::Ref{Bus}
-    target_bus::Ref{Bus}
 end
 
 """
@@ -88,7 +83,6 @@ Represents a hydro power plant with reservoir storage.
   - `min_generation`: Minimum turbine generation (MW).
   - `max_generation`: Maximum turbine generation / installed capacity (MW).
   - `spillage_penalty`: Penalty cost for spilling water (currency/m³).
-  - `bus`: Reference to the connected [`Bus`](@ref).
 
 See also: [`Hydros`](@ref), [`get_hydros`](@ref), [`upstream`](@ref),
 [`downstream`](@ref)
@@ -105,8 +99,6 @@ struct Hydro <: SystemEntity
     min_generation::Real
     max_generation::Real
     spillage_penalty::Real
-    # Reference to other system elements
-    bus::Ref{Bus}
 end
 
 """
@@ -122,7 +114,6 @@ Represents a thermal power plant (gas, coal, nuclear, etc.).
   - `min_generation`: Minimum output when committed (MW).
   - `max_generation`: Installed / maximum output capacity (MW).
   - `cost`: Variable generation cost (currency/MWh).
-  - `bus`: Reference to the connected [`Bus`](@ref).
 
 See also: [`Thermals`](@ref), [`get_thermals`](@ref)
 """
@@ -133,8 +124,6 @@ struct Thermal <: SystemEntity
     min_generation::Real
     max_generation::Real
     cost::Real
-    # Reference to other system elements
-    bus::Ref{Bus}
 end
 
 """
@@ -272,22 +261,10 @@ function get_params_df(ses::SystemEntitySet)::DataFrame end
 
 # UTILS ------------------------------------------------------------------------
 
-function __cast_system_entity_from_file!(d::Dict{String,Any}, e::CompositeException)::Bool
-    df = read_csv(d["file"], e)
-    valid_df = df !== nothing
-    internal_d = valid_df ? __dataframe_to_dict(df) : nothing
-    valid_file_data = internal_d !== nothing
-    if valid_file_data
-        d["entities"] = internal_d
-    end
-    return valid_file_data
-end
-
-function __validate_system_entity_file_key!(d::Dict{String,Any}, e::CompositeException)
-    has_file_key = haskey(d, "file")
-    valid_file_key = has_file_key && __validate_key_types!(d, ["file"], [String], e)
-    return valid_file_key
-end
+const ENTITIES_FILE_SCHEMA = [
+    FieldRule("file", String),
+    FieldRule("default_values", Dict{String,Any}; required = false),
+]
 
 function __fill_default_values!(
     entities::Vector{Dict{String,Any}}, default_values::Dict{String,Any}
@@ -301,39 +278,15 @@ function __fill_default_values!(
     end
 end
 
-function __fill_system_entity_default_values!(d::Dict{String,Any}, e::CompositeException)
-    entities = d["entities"]
-    default_values = haskey(d, "default_values") ? d["default_values"] : Dict{String,Any}()
-    valid = __validate_required_default_values!(d["entities"], default_values, e)
-    !valid || __fill_default_values!(entities, default_values)
+function __load_entities_file!(d::Dict{String,Any}; label::String)
+    haskey(d, "file") || return nothing
+    assert_types!(d, ENTITIES_FILE_SCHEMA; label)
+    rows = __dataframe_to_dict(read_csv(d["file"]))
+    default_values = get(d, "default_values", Dict{String,Any}())
+    __validate_required_default_values!(rows, default_values; label)
+    __fill_default_values!(rows, default_values)
+    d["entities"] = rows
     return nothing
-end
-
-function __cast_system_entities_content!(
-    d::Dict{String,Any}, key::String, e::CompositeException
-)::Bool
-    entities_d = d[key]
-    should_cast_from_file = __validate_system_entity_file_key!(entities_d, e)
-
-    valid = !should_cast_from_file
-    if should_cast_from_file
-        valid = __cast_system_entity_from_file!(entities_d, e)
-    end
-
-    if valid
-        # When entities are defined inline in JSONC (not from CSV), the JSON parser
-        # produces Vector{Any} instead of Vector{Dict{String,Any}}. Convert here so
-        # that downstream validators receive the expected concrete type.
-        if haskey(entities_d, "entities") && entities_d["entities"] isa Vector{Any}
-            entities_d["entities"] = convert(
-                Vector{Dict{String,Any}},
-                [convert(Dict{String,Any}, x) for x in entities_d["entities"]],
-            )
-        end
-        __fill_system_entity_default_values!(entities_d, e)
-    end
-
-    return valid
 end
 
 # INTERNALS ------------------------------------------------------------------------

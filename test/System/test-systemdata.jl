@@ -37,7 +37,7 @@ THERMAL_DICT = Dict(
     "cost" => 100.0,
 )
 
-CFG_DICT = Dict(
+CFG_DICT = Dict{String,Any}(
     "buses" => Dict{String,Any}("entities" => BUSES_DICT),
     "lines" => Dict{String,Any}("entities" => [LINE_DICT]),
     "hydros" => Dict{String,Any}("entities" => [HYDRO_DICT]),
@@ -46,23 +46,48 @@ CFG_DICT = Dict(
 
 @testset "system-systemdata" begin
     @testset "system-valid" begin
-        d, e = __renew(convert(Dict{String,Any}, CFG_DICT))
-        system = System.SystemData(d, e)
-        @test typeof(system) === System.SystemData
+        @test System.SystemData(deepcopy(CFG_DICT)) isa System.SystemData
     end
 
     @testset "system-invalid" begin
-        d, e = __renew(convert(Dict{String,Any}, CFG_DICT))
-        d = __modif_key(d, "buses", [HYDRO_DICT])
-        d = __remove_key(d, "thermals")
-        @test System.SystemData(d, e) === nothing
+        d = deepcopy(CFG_DICT)
+        delete!(d, "thermals")
+        @test_throws r"system - key 'thermals' not found" System.SystemData(d)
     end
 
     @testset "system-valid-from-file" begin
-        e = CompositeException()
+        cd(example_data_dir) do
+            @test System.SystemData("system.jsonc") isa System.SystemData
+        end
+    end
 
-        cd(example_data_dir)
-        s = System.SystemData("system.jsonc", e)
-        @test typeof(s) === System.SystemData
+    @testset "system-hydro-bus-not-found" begin
+        d = deepcopy(CFG_DICT)
+        d["hydros"]["entities"][1]["bus_id"] = 3
+        @test_throws r"Hydro 1 - bus_id \(3\) not found in buses" System.SystemData(d)
+    end
+
+    @testset "system-thermal-bus-not-found" begin
+        d = deepcopy(CFG_DICT)
+        d["thermals"]["entities"][1]["bus_id"] = 3
+        @test_throws r"Thermal 1 - bus_id \(3\) not found in buses" System.SystemData(d)
+    end
+
+    @testset "system-line-source-bus-not-found" begin
+        d = deepcopy(CFG_DICT)
+        d["lines"]["entities"][1]["source_bus_id"] = 3
+        @test_throws r"Line 1 - bus_id \(3\) not found in buses" System.SystemData(d)
+    end
+
+    @testset "system-line-target-bus-not-found" begin
+        d = deepcopy(CFG_DICT)
+        d["lines"]["entities"][1]["target_bus_id"] = 3
+        @test_throws r"Line 1 - bus_id \(3\) not found in buses" System.SystemData(d)
+    end
+
+    @testset "system-duplicate-bus-id" begin
+        d = deepcopy(CFG_DICT)
+        push!(d["buses"]["entities"], deepcopy(BUSES_DICT[1]))
+        @test_throws r"Bus ids must be unique" System.SystemData(d)
     end
 end

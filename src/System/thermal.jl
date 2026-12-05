@@ -1,36 +1,25 @@
 # CLASS Thermal -----------------------------------------------------------------------
 
-function Thermal(d::Dict{String,Any}, buses::Buses, e::CompositeException)
-    valid = validate_schema!(
-        d, THERMAL_SCHEMA, e; entity_label = "Thermal $(get(d, "id", "?"))"
+function Thermal(d::Dict{String,Any})
+    label = "Thermal $(get(d, "id", "?"))"
+    assert_keys(d, THERMAL_SCHEMA; label)
+    assert_types!(d, THERMAL_SCHEMA; label)
+    d["min_generation"] <= d["max_generation"] || error(
+        "$label - max_generation ($(d["max_generation"])) must be >= min_generation ($(d["min_generation"]))",
     )
-
-    bus_ref = valid ? __validate_thermal_content!(d, buses, e) : nothing
-    valid_content = bus_ref !== nothing
-
-    return if valid_content
-        Thermal(
-            d["id"],
-            d["name"],
-            d["bus_id"],
-            d["min_generation"],
-            d["max_generation"],
-            d["cost"],
-            bus_ref,
-        )
-    else
-        nothing
-    end
+    return Thermal(
+        d["id"], d["name"], d["bus_id"], d["min_generation"], d["max_generation"], d["cost"]
+    )
 end
 
 # CLASS Thermals -----------------------------------------------------------------------
 
-function Thermals(d::Dict{String,Any}, buses::Buses, e::CompositeException)
-    valid_internals = __build_thermals_internals_from_dicts!(d, buses, e)
-    valid_keys_types = valid_internals && __validate_thermals_keys_types!(d, e)
-    valid_consistency = valid_keys_types && __validate_thermals_consistency!(d, e)
-
-    return valid_consistency ? Thermals(d["entities"]) : nothing
+function Thermals(d::Dict{String,Any})
+    label = "thermals"
+    __load_entities_file!(d; label)
+    assert_keys(d, THERMALS_SCHEMA; label)
+    assert_types!(d, THERMALS_SCHEMA; label)
+    return Thermals(Thermal[Thermal(entity) for entity in d["entities"]])
 end
 
 # GENERAL METHODS --------------------------------------------------------------------------
@@ -56,46 +45,4 @@ end
 
 function length(ses::Thermals)::Integer
     return length(get_ids(ses))
-end
-
-# HELPERS --------------------------------------------------------------------------
-
-function __build_thermal_entities!(
-    d::Dict{String,Any}, buses::Buses, e::CompositeException
-)::Bool
-    thermals = d["entities"]
-    entities = Thermal[]
-    valid = true
-    for i in eachindex(thermals)
-        entity = Thermal(thermals[i], buses, e)
-        if entity !== nothing
-            push!(entities, entity)
-        end
-        valid = valid && entity !== nothing
-    end
-    d["entities"] = entities
-    return valid
-end
-
-function __build_thermals!(d::Dict{String,Any}, buses::Buses, e::CompositeException)::Bool
-    valid_key_types = __validate_thermals_main_key_type!(d, e)
-    if !valid_key_types
-        return false
-    end
-
-    thermals_d = d["thermals"]
-
-    valid_key_types = __validate_thermals_keys_types_before_build!(thermals_d, e)
-    if !valid_key_types
-        return false
-    end
-
-    d["thermals"] = Thermals(thermals_d, buses, e)
-    return d["thermals"] !== nothing
-end
-
-function __cast_thermals_internals_from_files!(
-    d::Dict{String,Any}, e::CompositeException
-)::Bool
-    return __cast_system_entities_content!(d, "thermals", e)
 end

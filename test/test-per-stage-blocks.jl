@@ -23,13 +23,7 @@ function _pstb_make_system(; num_buses::Int = 1, num_thermals::Int = 2, num_hydr
     buses = _pstb_make_buses(num_buses)
     thermals = System.Thermals([
         System.Thermal(
-            i,
-            "thermal$i",
-            buses.entities[min(i, num_buses)].id,
-            0.0,
-            100.0,
-            5.0 * i,
-            Ref(buses.entities[min(i, num_buses)]),
+            i, "thermal$i", buses.entities[min(i, num_buses)].id, 0.0, 100.0, 5.0 * i
         ) for i in 1:num_thermals
     ])
     hydro_entities = [
@@ -45,7 +39,6 @@ function _pstb_make_system(; num_buses::Int = 1, num_thermals::Int = 2, num_hydr
             0.0,
             60.0,
             0.01,
-            Ref(buses.entities[min(i, num_buses)]),
         ) for i in 1:num_hydros
     ]
     g = Graphs.DiGraph(num_hydros)
