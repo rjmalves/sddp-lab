@@ -219,8 +219,8 @@ ENGINE_DICT_WITHOUT_VALIDATION = Dict{String,Any}(
             for total in costs_per_sim
                 sim = Vector{Dict{Symbol,Any}}()
                 # Split total cost across 2 stages (60/40 split)
-                push!(sim, Dict{Symbol,Any}(Symbol("TOTAL_COST") => total * 0.6))
-                push!(sim, Dict{Symbol,Any}(Symbol("TOTAL_COST") => total * 0.4))
+                push!(sim, Dict{Symbol,Any}(:TOTAL_COST => total * 0.6))
+                push!(sim, Dict{Symbol,Any}(:TOTAL_COST => total * 0.4))
                 push!(sims, sim)
             end
 
@@ -251,7 +251,7 @@ ENGINE_DICT_WITHOUT_VALIDATION = Dict{String,Any}(
         @testset "single-simulation" begin
             sims = Vector{Vector{Dict{Symbol,Any}}}()
             sim = Vector{Dict{Symbol,Any}}()
-            push!(sim, Dict{Symbol,Any}(Symbol("TOTAL_COST") => 42.0))
+            push!(sim, Dict{Symbol,Any}(:TOTAL_COST => 42.0))
             push!(sims, sim)
 
             stats = Engines._compute_validation_statistics(sims)
@@ -266,7 +266,7 @@ ENGINE_DICT_WITHOUT_VALIDATION = Dict{String,Any}(
             # 50 simulations -- should use z=1.96
             sims = Vector{Vector{Dict{Symbol,Any}}}()
             for i in 1:50
-                sim = [Dict{Symbol,Any}(Symbol("TOTAL_COST") => Float64(i * 10))]
+                sim = [Dict{Symbol,Any}(:TOTAL_COST => Float64(i * 10))]
                 push!(sims, sim)
             end
 

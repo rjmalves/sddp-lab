@@ -3,7 +3,6 @@ using SDDPlab: SDDPlab
 using SDDP: SDDP
 using JuMP: JuMP
 using HiGHS: HiGHS
-using Graphs
 using Dates
 using Suppressor
 using Test
@@ -82,6 +81,18 @@ function _pstb_make_engine(original_engine)
         nothing,
         Engines.DebugConfig(false, Any[], "mof", false, 60.0),
     )
+end
+
+# Rebuild the study read from the 1dtoy example with the per-stage block configs and a fast engine.
+function _pstb_make_study(original)
+    old_files = Inputs.get_files(original.inputs)
+    old_scenarios = Lab.get_input_module(old_files, Scenarios.ScenariosData)
+    new_scenarios = _pstb_make_scenarios(old_scenarios, _pstb_stage_block_configs())
+    new_files = Lab.InputModule[
+        f isa Scenarios.ScenariosData ? new_scenarios : f for f in old_files
+    ]
+    new_inputs = Inputs.InputsData(Inputs.get_path(original.inputs), new_files)
+    return SDDPlab.Study(new_inputs, _pstb_make_engine(original.engine))
 end
 
 # =====================================================================================
@@ -425,22 +436,7 @@ end
     # 6. Build model with per-stage blocks: verify variable dimensions per stage
     # ---------------------------------------------------------------------------------
     @testset "build-model-different-k-per-stage" begin
-        original = SDDPlab.read_study(example_dir)
-
-        old_files = Inputs.get_files(original.inputs)
-        old_scenarios = Lab.get_input_module(old_files, Scenarios.ScenariosData)
-
-        # Stage 1: 3 parallel blocks (744h), Stage 2: 2 parallel blocks (696h),
-        # Stage 3: 2 chronological blocks (744h), Stage 4: 3 chronological blocks (720h)
-        block_configs = _pstb_stage_block_configs()
-
-        new_scenarios = _pstb_make_scenarios(old_scenarios, block_configs)
-        new_files = Lab.InputModule[
-            f isa Scenarios.ScenariosData ? new_scenarios : f for f in old_files
-        ]
-        new_inputs = Inputs.InputsData(Inputs.get_path(original.inputs), new_files)
-        engine = _pstb_make_engine(original.engine)
-        study = SDDPlab.Study(new_inputs, engine)
+        study = _pstb_make_study(SDDPlab.read_study(example_dir))
 
         @suppress begin
             model = SDDPlab.build(study, HiGHS.Optimizer)
@@ -484,20 +480,7 @@ end
     # 7. Build + train + simulate with per-stage blocks (3 iterations)
     # ---------------------------------------------------------------------------------
     @testset "e2e-per-stage-blocks-build-train-simulate" begin
-        original = SDDPlab.read_study(example_dir)
-
-        old_files = Inputs.get_files(original.inputs)
-        old_scenarios = Lab.get_input_module(old_files, Scenarios.ScenariosData)
-
-        block_configs = _pstb_stage_block_configs()
-
-        new_scenarios = _pstb_make_scenarios(old_scenarios, block_configs)
-        new_files = Lab.InputModule[
-            f isa Scenarios.ScenariosData ? new_scenarios : f for f in old_files
-        ]
-        new_inputs = Inputs.InputsData(Inputs.get_path(original.inputs), new_files)
-        engine = _pstb_make_engine(original.engine)
-        study = SDDPlab.Study(new_inputs, engine)
+        study = _pstb_make_study(SDDPlab.read_study(example_dir))
 
         @suppress begin
             model = SDDPlab.build(study, HiGHS.Optimizer)
@@ -515,22 +498,7 @@ end
     # 8. Save simulation, read back, verify block_index and block_duration_hours columns
     # ---------------------------------------------------------------------------------
     @testset "e2e-per-stage-blocks-output-schema" begin
-        original = SDDPlab.read_study(example_dir)
-
-        old_files = Inputs.get_files(original.inputs)
-        old_scenarios = Lab.get_input_module(old_files, Scenarios.ScenariosData)
-
-        # Stage 1: 3 parallel blocks (744h), Stage 2: 2 parallel (696h),
-        # Stage 3: 2 chronological (744h), Stage 4: 3 chronological (720h)
-        block_configs = _pstb_stage_block_configs()
-
-        new_scenarios = _pstb_make_scenarios(old_scenarios, block_configs)
-        new_files = Lab.InputModule[
-            f isa Scenarios.ScenariosData ? new_scenarios : f for f in old_files
-        ]
-        new_inputs = Inputs.InputsData(Inputs.get_path(original.inputs), new_files)
-        engine = _pstb_make_engine(original.engine)
-        study = SDDPlab.Study(new_inputs, engine)
+        study = _pstb_make_study(SDDPlab.read_study(example_dir))
 
         @suppress begin
             model = SDDPlab.build(study, HiGHS.Optimizer)

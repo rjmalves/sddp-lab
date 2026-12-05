@@ -592,8 +592,7 @@ function __generate_subproblem_builder(
 
     function fun_sp_build(m::JuMP.Model, node)
         stage = __extract_stage(node)
-        start_dt, end_dt = node_datetimes[Int(node)]
-        load_node_id = Int(node)
+        start_dt, end_dt = node_datetimes[stage]
 
         tau = Float64(Dates.value(end_dt - start_dt)) / 3_600_000.0
 
@@ -612,7 +611,7 @@ function __generate_subproblem_builder(
         __add_load_balance!(
             m,
             scenarios,
-            load_node_id,
+            stage,
             s_gen,
             bus_ids,
             K,
