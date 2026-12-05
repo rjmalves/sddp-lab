@@ -22,16 +22,6 @@ DICT = Dict("a" => 1, "b" => "string", "c" => [[1, 2], [3, 4]])
         @test valid == true
     end
 
-    @testset "validate_key_length" begin
-        d, e = __renew(DICT)
-        @test Utils.__validate_key_lengths!(d, ["a", "b", "c"], [1, 6, 2], e)
-
-        valid = Utils.__validate_key_lengths!(d, ["a", "b", "c"], [1, 5, 2], e)
-        @test valid == false
-        @test length(e) == 1
-        @test e.exceptions[1].msg == "Key 'b' has length =/= 5"
-    end
-
     @testset "validate_key_types" begin
         d, e = __renew(DICT)
         @test Utils.__validate_key_types!(
@@ -66,27 +56,21 @@ DICT = Dict("a" => 1, "b" => "string", "c" => [[1, 2], [3, 4]])
     end
 
     @testset "validate_file" begin
-        cd(example_dir)
-
-        e = CompositeException()
-        filename = "main.jsonc"
-        @test Utils.__validate_file!(filename, e) == true
-
-        filename = "non-existent-file"
-        @test Utils.__validate_file!(filename, e) == false
-        @test e.exceptions[1].msg == "$filename not found!"
+        cd(example_dir) do
+            @test Utils.__validate_file!("main.jsonc") === nothing
+            @test_throws r"non-existent-file not found!" Utils.__validate_file!(
+                "non-existent-file"
+            )
+        end
     end
 
     @testset "validate_directory" begin
-        cd(example_dir)
-
-        e = CompositeException()
-        dirname = "data"
-        @test Utils.__validate_directory!(dirname, e) == true
-
-        dirname = "non-existent-file"
-        @test Utils.__validate_directory!(dirname, e) == false
-        @test e.exceptions[1].msg == "$dirname not found!"
+        cd(example_dir) do
+            @test Utils.__validate_directory!("data") === nothing
+            @test_throws r"non-existent-dir not found!" Utils.__validate_directory!(
+                "non-existent-dir"
+            )
+        end
     end
 
     @testset "dataframe_to_dict" begin
@@ -95,50 +79,21 @@ DICT = Dict("a" => 1, "b" => "string", "c" => [[1, 2], [3, 4]])
         @test d == [Dict("a" => 1, "b" => "a"), Dict("a" => 2, "b" => "b")]
     end
 
-    @testset "validate_columns_in_dataframe" begin
-        df = DataFrame(; a = [1, 2], b = ["a", "b"])
-        e = CompositeException()
-        @test Utils.__validate_columns_in_dataframe!(df, ["a", "b"], e) == true
-
-        df = DataFrame(; a = [1, 2], b = ["a", "b"])
-        df_columns = names(df)
-        valid = Utils.__validate_columns_in_dataframe!(df, ["a", "b", "c"], e)
-        @test valid == false
-        @test length(e) == 1
-        @test e.exceptions[1].msg == "Column c not found in DataFrame ($df_columns)"
-    end
-
-    @testset "validate_column_types_in_dataframe" begin
-        df = DataFrame(; a = [1, 2], b = ["a", "b"])
-        e = CompositeException()
-        valid = Utils.__validate_column_types_in_dataframe!(
-            df, ["a", "b"], [Integer, String], e
-        )
-        @test valid == true
-
-        df = DataFrame(; a = [1, 2], b = ["a", "b"])
-        valid = Utils.__validate_column_types_in_dataframe!(
-            df, ["a", "b"], [Integer, Integer], e
-        )
-        @test valid == false
-        @test length(e) == 1
-        @test e.exceptions[1].msg == "Column b (String) not of type (Integer)"
-    end
-
     @testset "validate_required_default_values" begin
         entities = [
             Dict{String,Any}("a" => 1, "b" => 2), Dict{String,Any}("a" => 1, "b" => missing)
         ]
-        e = CompositeException()
 
         default_values = Dict{String,Any}("a" => 1, "b" => 2)
-        valid = Utils.__validate_required_default_values!(entities, default_values, e)
-        @test valid == true
+        @test Utils.__validate_required_default_values!(entities, default_values) ===
+            nothing
 
         default_values = Dict{String,Any}("a" => 1)
-        valid = Utils.__validate_required_default_values!(entities, default_values, e)
-        @test valid == false
-        @test length(e) == 1
-        @test e.exceptions[1].msg == "Key 'b' requires a default value"
+        @test_throws r"^Key 'b' requires a default value" Utils.__validate_required_default_values!(
+            entities, default_values
+        )
+        @test_throws r"buses - Key 'b' requires a default value" Utils.__validate_required_default_values!(
+            entities, default_values; label = "buses"
+        )
     end
 end

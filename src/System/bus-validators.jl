@@ -6,6 +6,8 @@ const BUS_SCHEMA = [
     FieldRule("deficit_cost", Real; constraints = [positive()]),
 ]
 
+const BUSES_SCHEMA = [FieldRule("entities", Vector{Dict{String,Any}})]
+
 # KEYS / TYPES VALIDATORS -------------------------------------------------------------------
 
 function __validate_buses_main_key_type!(d::Dict{String,Any}, e::CompositeException)::Bool

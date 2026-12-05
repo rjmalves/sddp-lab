@@ -14,8 +14,10 @@ if !isempty(filter_pattern)
     @info "TEST_FILTER=\"$filter_pattern\" — running $(length(test_files)) test files"
 end
 
-@testset "SDDPlab" begin
+@testset "SDDPlab" verbose = true begin
     for tf in test_files
-        include(tf)
+        @testset "$tf" begin
+            include(tf)
+        end
     end
 end

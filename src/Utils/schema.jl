@@ -194,21 +194,6 @@ function matches(regex::Regex)
     )
 end
 
-"""
-    unique_in(key::String)
-
-Returns a placeholder `FieldConstraint` marking that values in a collection must be unique
-for the given key. Actual uniqueness enforcement is performed at the collection level, not
-during per-element schema validation. This constraint always returns `true` at the field level.
-
-# Examples
-
-```julia
-schema = [FieldRule("id", Integer; constraints = [positive(), unique_in("id")])]
-```
-"""
-unique_in(key::String) = FieldConstraint("unique in $key", _ -> true)
-
 # SCHEMA VALIDATION -----------------------------------------------------------------------
 
 """
@@ -278,56 +263,6 @@ function validate_schema!(
                 )
                 all_valid = false
             end
-        end
-    end
-
-    return all_valid
-end
-
-"""
-    validate_schema_keys_types!(d::Dict{String,Any}, schema::Vector{FieldRule}, e::CompositeException; entity_label::String = "")::Bool
-
-Validate only key existence and type conversion for a schema, skipping all constraint evaluation.
-This is intended for the "before build" phase where only structural validity matters.
-
-Returns `true` only if every required key is present and all present keys convert successfully.
-
-# Examples
-
-```julia
-schema = [
-    FieldRule("id", Integer; constraints = [positive()]),
-    FieldRule("value", Float64; constraints = [in_range(0, 1)]),
-]
-d = Dict{String,Any}("id" => -5, "value" => 99.0)
-e = CompositeException()
-validate_schema_keys_types!(d, schema, e)  # true (constraints not checked)
-```
-"""
-function validate_schema_keys_types!(
-    d::Dict{String,Any},
-    schema::Vector{FieldRule},
-    e::CompositeException;
-    entity_label::String = "",
-)::Bool
-    all_valid = true
-
-    for rule in schema
-        # 1. Check key existence
-        has_key = haskey(d, rule.key)
-        if !has_key
-            if rule.required
-                push!(e, ErrorException("Key '$(rule.key)' not found in dictionary"))
-                all_valid = false
-            end
-            continue
-        end
-
-        # 2. Attempt type conversion
-        parse_result = __parse_as_type!(d, rule.key, rule.type)
-        if parse_result isa Exception
-            push!(e, parse_result)
-            all_valid = false
         end
     end
 

@@ -1,18 +1,18 @@
 # CLASS Bus -----------------------------------------------------------------------
 
-function Bus(d::Dict{String,Any}, e::CompositeException)
-    valid = validate_schema!(d, BUS_SCHEMA, e; entity_label = "Bus $(get(d, "id", "?"))")
-    return valid ? Bus(d["id"], d["name"], d["deficit_cost"]) : nothing
+function Bus(d::Dict{String,Any})
+    label = "Bus $(get(d, "id", "?"))"
+    assert_keys(d, BUS_SCHEMA; label)
+    assert_types!(d, BUS_SCHEMA; label)
+    return Bus(d["id"], d["name"], d["deficit_cost"])
 end
 
 # CLASS Buses -----------------------------------------------------------------------
 
-function Buses(d::Dict{String,Any}, e::CompositeException)
-    valid_internals = __build_buses_internals_from_dicts!(d, e)
-    valid_keys_types = valid_internals && __validate_buses_keys_types!(d, e)
-    valid_consistency = valid_keys_types && __validate_buses_consistency!(d, e)
-
-    return valid_consistency ? Buses(d["entities"]) : nothing
+function Buses(d::Dict{String,Any})
+    assert_keys(d, BUSES_SCHEMA; label = "buses")
+    assert_types!(d, BUSES_SCHEMA; label = "buses")
+    return Buses(Bus[Bus(entity) for entity in d["entities"]])
 end
 
 # GENERAL METHODS --------------------------------------------------------------------------

@@ -4,31 +4,18 @@ using DataFrames
 
 @testset "reading-utils" begin
     @testset "read_jsonc" begin
-        cd(example_dir)
-        e = CompositeException()
-        d = Utils.read_jsonc("main.jsonc", e)
-        @test haskey(d, "inputs")
+        cd(example_dir) do
+            d = Utils.read_jsonc("main.jsonc")
+            @test haskey(d, "inputs")
+            @test_throws r"missing\.jsonc not found!" Utils.read_jsonc("missing.jsonc")
+        end
     end
 
     @testset "read_csv" begin
-        cd(example_data_dir)
-        e = CompositeException()
-        df = Utils.read_csv("buses.csv", e)
-        @test names(df) == ["id", "name", "deficit_cost"]
-    end
-
-    @testset "get_dataframe_columns_for_default_value_fill" begin
-        df = DataFrame(; a = [1, 2], b = [2, missing])
-        columns, data_types = Utils.__get_dataframe_columns_for_default_value_fill(df)
-        @test columns[1] == "b"
-        @test data_types[1] <: Integer
-    end
-
-    @testset "__fill_default_values!" begin
-        df = DataFrame(; a = [1, 2], b = [2, missing])
-        default_values = Dict{String,Any}("b" => 3)
-        Utils.__fill_default_values!(df, default_values)
-        columns, data_types = Utils.__get_dataframe_columns_for_default_value_fill(df)
-        @test length(columns) == 0
+        cd(example_data_dir) do
+            df = Utils.read_csv("buses.csv")
+            @test names(df) == ["id", "name", "deficit_cost"]
+            @test_throws r"missing\.csv not found!" Utils.read_csv("missing.csv")
+        end
     end
 end

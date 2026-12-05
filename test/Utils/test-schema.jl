@@ -56,13 +56,6 @@ import SDDPlab: Utils
             @test c.predicate("ABC") == false
             @test c.predicate("") == false
         end
-
-        @testset "unique_in" begin
-            c = Utils.unique_in("id")
-            @test c.name == "unique in id"
-            @test c.predicate(1) == true
-            @test c.predicate("anything") == true
-        end
     end
 
     @testset "validate_schema!" begin
@@ -179,49 +172,6 @@ import SDDPlab: Utils
             @test Utils.validate_schema!(d, schema, e; entity_label = "") == false
             @test length(e) == 1
             @test e.exceptions[1].msg == "id (-5) must be positive"
-        end
-    end
-
-    @testset "validate_schema_keys_types!" begin
-        @testset "skips-constraints" begin
-            d = Dict{String,Any}("id" => -5, "alpha" => 99.0)
-            e = CompositeException()
-            schema = [
-                Utils.FieldRule("id", Integer; constraints = [Utils.positive()]),
-                Utils.FieldRule("alpha", Float64; constraints = [Utils.in_range(0, 1)]),
-            ]
-            @test Utils.validate_schema_keys_types!(d, schema, e) == true
-            @test length(e) == 0
-        end
-
-        @testset "detects-missing-key" begin
-            d = Dict{String,Any}("alpha" => 0.5)
-            e = CompositeException()
-            schema = [Utils.FieldRule("id", Integer), Utils.FieldRule("alpha", Float64)]
-            @test Utils.validate_schema_keys_types!(d, schema, e) == false
-            @test length(e) == 1
-            @test e.exceptions[1] isa ErrorException
-            @test e.exceptions[1].msg == "Key 'id' not found in dictionary"
-        end
-
-        @testset "detects-wrong-type" begin
-            d = Dict{String,Any}("id" => "not_a_number")
-            e = CompositeException()
-            schema = [Utils.FieldRule("id", Integer; constraints = [Utils.positive()])]
-            @test Utils.validate_schema_keys_types!(d, schema, e) == false
-            @test length(e) == 1
-            @test e.exceptions[1] isa ErrorException
-        end
-
-        @testset "optional-field-missing-ok" begin
-            d = Dict{String,Any}("id" => 1)
-            e = CompositeException()
-            schema = [
-                Utils.FieldRule("id", Integer),
-                Utils.FieldRule("alpha", Float64; required = false),
-            ]
-            @test Utils.validate_schema_keys_types!(d, schema, e) == true
-            @test length(e) == 0
         end
     end
 end

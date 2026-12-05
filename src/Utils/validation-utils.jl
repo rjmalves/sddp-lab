@@ -11,19 +11,6 @@ function __validate_keys!(d::Dict, keys::Vector{String}, e::CompositeException):
     return valid
 end
 
-function __validate_key_lengths!(
-    d::Dict, keys::Vector{String}, sizes::Vector{Int}, e::CompositeException
-)::Bool
-    valid = true
-    for (k, s) in zip(keys, sizes)
-        valid_l = length(d[k]) == s
-        valid_l || push!(e, ErrorException("Key '$k' has length =/= $s"))
-        valid = valid && valid_l
-    end
-
-    return valid
-end
-
 function __validate_key_types!(
     d::Dict, keys::Vector{String}, types::Vector{<:Type}, e::CompositeException
 )::Bool
@@ -46,28 +33,16 @@ function __validate_kind_params_keys!(d::Dict, e::CompositeException)::Bool
     return valid_types
 end
 
-function __validate_file_key!(d::Dict{String,Any}, e::CompositeException)
-    valid_params_key = __validate_keys!(d, ["params"], e)
-    valid_params_type =
-        valid_params_key && __validate_key_types!(d, ["params"], [Dict{String,Any}], e)
-    has_file_key = valid_params_type && haskey(d["params"], "file")
-    valid_file_key =
-        has_file_key && __validate_key_types!(d["params"], ["file"], [String], e)
-    return valid_file_key
-end
-
 # FILE VALIDATORS --------------------------------------------------------------------------
 
-function __validate_file!(path::String, e::CompositeException)::Bool
-    valid = isfile(path)
-    valid || push!(e, ErrorException("$path not found!"))
-    return valid
+function __validate_file!(path::String)
+    isfile(path) || error("$path not found!")
+    return nothing
 end
 
-function __validate_directory!(path::String, e::CompositeException)::Bool
-    valid = isdir(path)
-    valid || push!(e, ErrorException("$path not found!"))
-    return valid
+function __validate_directory!(path::String)
+    isdir(path) || error("$path not found!")
+    return nothing
 end
 
 # DATAFRAME VALIDATORS ---------------------------------------------------------------------
@@ -82,88 +57,27 @@ function __dataframe_to_dict(df::DataFrame)::Vector{Dict{String,Any}}
     return d
 end
 
-function __validate_columns_in_dataframe!(
-    df::DataFrame, columns::Vector{String}, e::CompositeException
-)::Bool
-    valid = true
-    df_columns = names(df)
-    for col in columns
-        column_in_df = findfirst(==(col), df_columns) !== nothing
-        column_in_df ||
-            push!(e, AssertionError("Column $col not found in DataFrame ($df_columns)"))
-        valid = valid && column_in_df
-    end
-    return valid
-end
-
-function __validate_column_types_in_dataframe!(
-    df::DataFrame, columns::Vector{String}, types::Vector{<:Type}, e::CompositeException
-)::Bool
-    valid = true
-    df_columns = names(df)
-    for (col, col_type) in zip(columns, types)
-        column_in_df = findfirst(==(col), df_columns) !== nothing
-        if column_in_df
-            df_col_type = eltype(df[!, col])
-            col_type_in_df = df_col_type <: col_type
-            col_type_in_df || push!(
-                e, AssertionError("Column $col ($df_col_type) not of type ($col_type)")
-            )
-            valid = valid && col_type_in_df
-        end
-    end
-    return valid
-end
-
-function __validate_dataframe!(
-    df::DataFrame, cols::Vector{String}, types::Vector{<:Type}, e::CompositeException
-)::Union{DataFrame,Nothing}
-    valid_cols = __validate_columns_in_dataframe!(df, cols, e)
-    valid_df = valid_cols && __validate_column_types_in_dataframe!(df, cols, types, e)
-    return valid_df ? df : nothing
-end
-
-function __validate_dataframe_content_and_cast!(
-    df::DataFrame, cols::Vector{String}, types::Vector{<:Type}, e::CompositeException
-)::Union{Vector{Dict{String,Any}},Nothing}
-    df = __validate_dataframe!(df, cols, types, e)
-    valid = df !== nothing
-    return valid ? __dataframe_to_dict(df) : nothing
-end
-
 function __validate_required_default_values!(
-    entities::Vector{Dict{String,Any}},
-    default_values::Dict{String,Any},
-    e::CompositeException,
-)::Bool
-    valid = true
-    default_value_keys = collect(keys(default_values))
-    for entity in entities
-        for (k, v) in entity
-            if (v === missing) && (findfirst(==(k), default_value_keys) === nothing)
-                valid = false
-                push!(e, AssertionError("Key '$k' requires a default value"))
-            end
-        end
+    entities::Vector{Dict{String,Any}}, default_values::Dict{String,Any}; label::String = ""
+)
+    prefix = isempty(label) ? "" : "$label - "
+    for entity in entities, (k, v) in entity
+        (v === missing && !haskey(default_values, k)) || continue
+        error("$(prefix)Key '$k' requires a default value")
     end
-
-    return valid
+    return nothing
 end
 
 # HELPERS ----------------------------------------------------------------------------------
 
 function __parse_as_type!(d::Dict, k::String, t::Type)
-    if typeof(d[k]) == t
+    typeof(d[k]) == t && return nothing
+    try
+        __try_conversion!(d, k, t)
         return nothing
-    else
-        try
-            __try_conversion!(d, k, t)
-            return nothing
-        catch
-            v = d[k]
-            err = ErrorException("Key '$k' ($v) can't be converted to $t")
-            return err
-        end
+    catch
+        v = d[k]
+        return ErrorException("Key '$k' ($v) can't be converted to $t")
     end
 end
 
