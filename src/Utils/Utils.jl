@@ -17,9 +17,7 @@ include("variable-units.jl")
 include("reading-utils.jl")
 include("stochasticprocess-utils.jl")
 
-export __validate_keys!,
-    __validate_key_types!,
-    __validate_file!,
+export __validate_file!,
     __validate_directory!,
     __parse_as_type!,
     __try_conversion!,
@@ -32,7 +30,6 @@ export __validate_keys!,
     __lagged_season,
     FieldRule,
     FieldConstraint,
-    validate_schema!,
     assert_keys,
     assert_types!,
     assert_unique,
@@ -40,8 +37,6 @@ export __validate_keys!,
     non_negative,
     in_range,
     in_range_exclusive,
-    greater_than,
-    less_than,
     non_empty,
     matches,
     # Units and variable units registry

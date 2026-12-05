@@ -23,7 +23,3 @@ function __modif_key(d, k, v)
     out[k] = v
     return out
 end
-
-function __renew(d)
-    return (copy(d), CompositeException())
-end

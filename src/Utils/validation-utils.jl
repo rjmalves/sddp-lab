@@ -1,30 +1,3 @@
-# FORM VALIDATORS --------------------------------------------------------------------------
-
-function __validate_keys!(d::Dict, keys::Vector{String}, e::CompositeException)::Bool
-    valid = true
-    for k in keys
-        valid_k = haskey(d, k)
-        valid_k || push!(e, ErrorException("Key '$k' not found in dictionary"))
-        valid = valid && valid_k
-    end
-
-    return valid
-end
-
-function __validate_key_types!(
-    d::Dict, keys::Vector{String}, types::Vector{<:Type}, e::CompositeException
-)::Bool
-    valid = true
-    for (k, t) in zip(keys, types)
-        aux = __parse_as_type!(d, k, t)
-        valid_t = !(typeof(aux) <: Exception)
-        valid_t || push!(e, aux)
-        valid = valid && valid_t
-    end
-
-    return valid
-end
-
 # FILE VALIDATORS --------------------------------------------------------------------------
 
 function __validate_file!(path::String)

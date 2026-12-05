@@ -127,36 +127,6 @@ c.predicate(1)    # false
 in_range_exclusive(lo, hi) = FieldConstraint("in ($lo, $hi)", v -> lo < v < hi)
 
 """
-    greater_than(n)
-
-Returns a `FieldConstraint` that checks `v > n`.
-
-# Examples
-
-```julia
-c = greater_than(5)
-c.predicate(6)  # true
-c.predicate(5)  # false
-```
-"""
-greater_than(n) = FieldConstraint("greater than $n", v -> v > n)
-
-"""
-    less_than(n)
-
-Returns a `FieldConstraint` that checks `v < n`.
-
-# Examples
-
-```julia
-c = less_than(5)
-c.predicate(4)  # true
-c.predicate(5)  # false
-```
-"""
-less_than(n) = FieldConstraint("less than $n", v -> v < n)
-
-"""
     non_empty()
 
 Returns a `FieldConstraint` that checks `length(v) > 0`.
@@ -192,79 +162,4 @@ function matches(regex::Regex)
             return m !== nothing && m.match == v
         end
     )
-end
-
-# SCHEMA VALIDATION -----------------------------------------------------------------------
-
-"""
-    validate_schema!(d::Dict{String,Any}, schema::Vector{FieldRule}, e::CompositeException; entity_label::String = "")::Bool
-
-Validate a dictionary against a schema of `FieldRule` declarations. For each rule:
-
- 1. **Required check**: if the key is required but missing, pushes an `ErrorException`.
- 2. **Type conversion**: attempts `__parse_as_type!(d, key, type)`; on failure pushes the returned exception.
- 3. **Constraints**: evaluates each `FieldConstraint` predicate; on failure pushes an `AssertionError`.
-
-Per-field validation short-circuits (missing key skips type check, failed type check skips
-constraints), but validation does NOT short-circuit across fields — all rules are always checked.
-
-Returns `true` only if every rule passes all checks.
-
-# Examples
-
-```julia
-schema = [
-    FieldRule("id", Integer; constraints = [positive()]),
-    FieldRule("name", String; constraints = [non_empty()]),
-    FieldRule("alpha", Float64; required = false, constraints = [in_range(0, 1)]),
-]
-d = Dict{String,Any}("id" => 1, "name" => "bus1")
-e = CompositeException()
-validate_schema!(d, schema, e)  # true
-```
-"""
-function validate_schema!(
-    d::Dict{String,Any},
-    schema::Vector{FieldRule},
-    e::CompositeException;
-    entity_label::String = "",
-)::Bool
-    all_valid = true
-    label_prefix = entity_label == "" ? "" : "$entity_label - "
-
-    for rule in schema
-        # 1. Check key existence
-        has_key = haskey(d, rule.key)
-        if !has_key
-            if rule.required
-                push!(e, ErrorException("Key '$(rule.key)' not found in dictionary"))
-                all_valid = false
-            end
-            continue
-        end
-
-        # 2. Attempt type conversion
-        parse_result = __parse_as_type!(d, rule.key, rule.type)
-        if parse_result isa Exception
-            push!(e, parse_result)
-            all_valid = false
-            continue
-        end
-
-        # 3. Evaluate constraints
-        value = d[rule.key]
-        for constraint in rule.constraints
-            if !constraint.predicate(value)
-                push!(
-                    e,
-                    AssertionError(
-                        "$(label_prefix)$(rule.key) ($value) must be $(constraint.name)"
-                    ),
-                )
-                all_valid = false
-            end
-        end
-    end
-
-    return all_valid
 end

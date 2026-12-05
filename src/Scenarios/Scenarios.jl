@@ -170,9 +170,8 @@ function get_load(
     if has_blocks(bc)
         block_name = bc.blocks[block_idx].name
         return __get_load_by_block_name(bus_id, node_id, block_name, scenarios.load)
-    else
-        return __get_load(bus_id, node_id, scenarios.load)
     end
+    return __get_load(bus_id, node_id, scenarios.load)
 end
 
 """
@@ -280,8 +279,6 @@ export ScenariosData,
     Block,
     BlockConfig,
     get_stochastic_process,
-    add_uncertainties!,
-    generate_saa,
     get_load,
     get_block_config,
     get_scenarios,
