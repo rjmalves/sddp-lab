@@ -47,52 +47,14 @@ end
 
 # HELPERS -------------------------------------------------------------------
 
-function __single_object_factory(
-    m::Module, factory_d::Dict{String,Any}, e::CompositeException
-)
-    valid_key_types = __validate_kind_params_keys!(factory_d, e)
-    if !valid_key_types
-        return nothing
-    end
+const KIND_SCHEMA = [FieldRule("kind", String), FieldRule("params", Dict{String,Any})]
 
-    kind = factory_d["kind"]
-    params = factory_d["params"]
-
-    kind_type = nothing
-    try
-        kind_type = getfield(m, Symbol(kind))
-    catch
-        push!(e, AssertionError("Kind ($kind) not recognized"))
-    end
-
-    kind_obj = nothing
-    if kind_type !== nothing
-        kind_obj = kind_type(params, e)
-    end
-
-    return kind_obj
-end
-
-function __kind_factory!(
-    m::Module, d::Dict{String,Any}, key::String, e::CompositeException
-)::Bool
-    factory_d = d[key]
-
-    valid = true
-    if typeof(factory_d) === Vector{Dict{String,Any}}
-        result = []
-        for f in factory_d
-            obj = __single_object_factory(m, f, e)
-            valid = valid && obj !== nothing
-            if valid
-                push!(result, obj)
-            end
-        end
-    else
-        result = __single_object_factory(m, factory_d, e)
-        valid = result !== nothing
-    end
-
-    d[key] = result
-    return valid
+function __single_object_factory(m::Module, d::Dict{String,Any}, T::Type; label::String)
+    assert_keys(d, KIND_SCHEMA; label)
+    assert_types!(d, KIND_SCHEMA; label)
+    kind = d["kind"]
+    isdefined(m, Symbol(kind)) || error("$label - Kind ($kind) not recognized")
+    kt = getfield(m, Symbol(kind))
+    (kt isa Type && kt <: T) || error("$label - Kind ($kind) is not a $T")
+    return kt(d["params"])
 end

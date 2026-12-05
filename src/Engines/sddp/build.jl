@@ -523,7 +523,7 @@ function __build_graph(files::Vector{InputModule})::SDDP.Graph
         end
     end
     for e in g.edges
-        SDDP.add_edge(graph, e.source[].id => e.target[].id, e.probability)
+        SDDP.add_edge(graph, e.source => e.target, e.probability)
     end
 
     return graph

@@ -1,34 +1,16 @@
 
-function InflowScenarios(d::Dict{String,Any}, e::CompositeException)
-    valid_internals = __build_inflow_scenarios_internals_from_dicts!(d, e)
-    valid_keys_types = valid_internals && __validate_inflow_scenarios_keys_types!(d, e)
-
-    return if valid_keys_types
-        InflowScenarios(d["stochastic_process"])
-    else
-        nothing
+function InflowScenarios(d::Dict{String,Any})
+    label = "inflow"
+    assert_keys(d, INFLOW_SCENARIOS_SCHEMA; label)
+    assert_types!(d, INFLOW_SCENARIOS_SCHEMA; label)
+    sp_d = d["stochastic_process"]
+    params = get(sp_d, "params", nothing)
+    if params isa Dict{String,Any} && haskey(params, "file")
+        assert_types!(params, SP_FILE_SCHEMA; label = "stochastic_process")
+        merge!(params, read_jsonc(params["file"]))
     end
-end
-
-function __build_inflow_scenarios!(d::Dict{String,Any}, e::CompositeException)::Bool
-    valid_key_types = __validate_inflow_scenarios_main_key_type!(d, e)
-    if !valid_key_types
-        return false
-    end
-
-    inflow_d = d["inflow"]
-
-    valid_key_types = __validate_inflow_scenarios_before_build_keys_types!(inflow_d, e)
-    if !valid_key_types
-        return false
-    end
-
-    d["inflow"] = InflowScenarios(inflow_d, e)
-    return d["inflow"] !== nothing
-end
-
-function __cast_inflow_scenarios_internals_from_files!(
-    d::Dict{String,Any}, e::CompositeException
-)::Bool
-    return __cast_stochastic_process_internals_from_files!(d["inflow"], e)
+    sp = __single_object_factory(
+        StochasticProcess, sp_d, AbstractStochasticProcess; label = "stochastic_process"
+    )
+    return InflowScenarios(sp)
 end

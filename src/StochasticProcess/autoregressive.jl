@@ -3,12 +3,16 @@
 
 abstract type AbstractARparameters end
 
-function __build_ar_parameters(d, e)
-    if length(d["models"]) == 1
-        SimpleARparameters(d["models"][1], e)
-    else
-        PeriodicARparameters(d["models"], e)
-    end
+function __build_ar_parameters(
+    models::Vector{Dict{String,Any}}; label::String
+)::AbstractARparameters
+    length(models) == 1 && return SimpleARparameters(models[1]; label = "$label models[1]")
+    return PeriodicARparameters(
+        SimpleARparameters[
+            SimpleARparameters(m; label = "$label models[$i]") for
+            (i, m) in enumerate(models)
+        ],
+    )
 end
 
 struct SimpleARparameters <: AbstractARparameters
@@ -17,30 +21,14 @@ struct SimpleARparameters <: AbstractARparameters
     season::Int
 end
 
-function SimpleARparameters(d, e)
-    valid = __validate_ar_parameters_dict!(d, e)
-
-    return if valid
-        SimpleARparameters(d["coefficients"], d["scale_parameters"], d["season"])
-    else
-        nothing
-    end
+function SimpleARparameters(d::Dict{String,Any}; label::String)
+    assert_keys(d, AR_PARAMETERS_SCHEMA; label)
+    assert_types!(d, AR_PARAMETERS_SCHEMA; label)
+    return SimpleARparameters(d["coefficients"], d["scale_parameters"], d["season"])
 end
 
 struct PeriodicARparameters <: AbstractARparameters
     parameter_set::Vector{SimpleARparameters}
-end
-
-function PeriodicARparameters(v, e)
-    parameter_set = Vector{SimpleARparameters}()
-    for model_dict in v
-        model = SimpleARparameters(model_dict, e)
-        if !isnothing(model)
-            push!(parameter_set, model)
-        end
-    end
-
-    return PeriodicARparameters(parameter_set)
 end
 
 # SIGNAL MODEL TYPE ------------------------------------------------------------------------
@@ -51,18 +39,16 @@ struct UnivariateAutoRegressive
     model::AbstractARparameters
 end
 
-function UnivariateAutoRegressive(d::Dict{String,Any}, e::CompositeException)
-    valid = __validate_univariateautoregressive_dict!(d, e)
-
-    if !valid
-        return nothing
-    end
-
-    arp = __build_ar_parameters(d, e)
+function UnivariateAutoRegressive(d::Dict{String,Any})
+    label = "AutoRegressive $(get(d, "id", "?"))"
+    assert_keys(d, UNIVARIATE_AR_SCHEMA; label)
+    assert_types!(d, UNIVARIATE_AR_SCHEMA; label)
 
     # TODO: validate that init is same size as maximum lag in models
 
-    return UnivariateAutoRegressive(d["id"], d["initial_values"], arp)
+    return UnivariateAutoRegressive(
+        d["id"], d["initial_values"], __build_ar_parameters(d["models"]; label)
+    )
 end
 
 # MAIN AR TYPE -----------------------------------------------------------------------------
@@ -88,27 +74,18 @@ struct AutoRegressive <: AbstractStochasticProcess
     noise_model::Naive
 end
 
-function AutoRegressive(d::Dict{String,Any}, e::CompositeException)
-    valid = __validate_autoregressive_dict!(d, e)
-
-    if !valid
-        return nothing
-    end
-
-    signal = Vector{UnivariateAutoRegressive}()
-    for marginal_model in d["marginal_models"]
-        s = UnivariateAutoRegressive(marginal_model, e)
-        push!(signal, s)
-    end
-
-    noise_dict = __build_noise_naive_dict(d)
-    noise = Naive(d, e)
-
-    return AutoRegressive(signal, noise)
+function AutoRegressive(d::Dict{String,Any})
+    label = "AutoRegressive"
+    assert_keys(d, AUTOREGRESSIVE_SCHEMA; label)
+    assert_types!(d, AUTOREGRESSIVE_SCHEMA; label)
+    signal = UnivariateAutoRegressive[
+        UnivariateAutoRegressive(m) for m in d["marginal_models"]
+    ]
+    return AutoRegressive(signal, Naive(__build_noise_naive_dict(d)))
 end
 
 function __build_noise_naive_dict(d)
-    naive_dict = copy(d)
+    naive_dict = deepcopy(d)
 
     for marg_mod in naive_dict["marginal_models"]
         delete!(marg_mod, "initial_values")

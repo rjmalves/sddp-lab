@@ -101,28 +101,12 @@ function generate_saa(
 end
 
 function add_inflow_uncertainty!(m::JuMP.Model, s::AbstractStochasticProcess)::nothing end
-function __validate(s::AbstractStochasticProcess) end
 
-function __cast_stochastic_process_internals_from_files!(
-    d::Dict{String,Any}, e::CompositeException
-)::Bool
-    stochastic_process_d = d["stochastic_process"]
-    valid_file_key = __validate_file_key!(stochastic_process_d, e)
-    valid = valid_file_key && __validate_cast_from_jsonc_file!(stochastic_process_d, e)
-    return valid
-end
-
-include("naive-validators.jl")
 include("naive.jl")
 
 include("autoregressive-validators.jl")
 include("autoregressive.jl")
 
-export Naive,
-    AutoRegressive,
-    get_ar_parameters,
-    get_ar_scale,
-    AbstractStochasticProcess,
-    __cast_stochastic_process_internals_from_files!
+export Naive, AutoRegressive, get_ar_parameters, get_ar_scale, AbstractStochasticProcess
 
 end

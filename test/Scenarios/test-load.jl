@@ -18,72 +18,90 @@ MULTI_VALUE_LOAD_DICT = Dict{String,Any}(
     # --- Valid construction ---
 
     @testset "deterministic-load-valid" begin
-        d, e = __renew(DETERMINISTIC_LOAD_DICT)
-        load = Scenarios.DeterministicLoad(d, e)
-        @test typeof(load) === Scenarios.DeterministicLoad
+        d = deepcopy(DETERMINISTIC_LOAD_DICT)
+        @test Scenarios.DeterministicLoad(d) isa Scenarios.DeterministicLoad
     end
 
     @testset "deterministic-load-valid-multi-value" begin
-        d, e = __renew(MULTI_VALUE_LOAD_DICT)
-        load = Scenarios.DeterministicLoad(d, e)
-        @test typeof(load) === Scenarios.DeterministicLoad
+        d = deepcopy(MULTI_VALUE_LOAD_DICT)
+        load = Scenarios.DeterministicLoad(d)
+        @test load isa Scenarios.DeterministicLoad
         @test length(load.values) == 4
     end
 
     # --- Missing/invalid keys ---
 
     @testset "deterministic-load-invalid-key" begin
-        d, e = __renew(DETERMINISTIC_LOAD_DICT)
+        d = deepcopy(DETERMINISTIC_LOAD_DICT)
         pop!(d, "values")
-        load = Scenarios.DeterministicLoad(d, e)
-        @test load === nothing
+        @test_throws r"Load - key 'values' not found" Scenarios.DeterministicLoad(d)
     end
 
     @testset "deterministic-load-invalid-type" begin
-        d, e = __renew(DETERMINISTIC_LOAD_DICT)
+        d = deepcopy(DETERMINISTIC_LOAD_DICT)
         d["values"] = nothing
-        load = Scenarios.DeterministicLoad(d, e)
-        @test load === nothing
+        @test_throws r"Load - Key 'values' \(nothing\) can't be converted" Scenarios.DeterministicLoad(
+            d
+        )
+    end
+
+    @testset "deterministic-load-empty-values" begin
+        d = Dict{String,Any}("values" => Dict{String,Any}[])
+        @test_throws r"Load - values .* must be non-empty" Scenarios.DeterministicLoad(d)
     end
 
     # --- DeterministicLoadValue tests ---
 
     @testset "deterministic-load-value-valid" begin
         d = Dict{String,Any}("bus_id" => 1, "node_id" => 2, "value" => 100.0)
-        e = CompositeException()
-        v = Scenarios.DeterministicLoadValue(d, e)
-        @test typeof(v) === Scenarios.DeterministicLoadValue
+        v = Scenarios.DeterministicLoadValue(d)
+        @test v isa Scenarios.DeterministicLoadValue
         @test v.bus_id == 1
         @test v.node_id == 2
         @test v.value == 100.0
+        @test v.block_name == ""
+    end
+
+    @testset "deterministic-load-value-block-name" begin
+        d = Dict{String,Any}(
+            "bus_id" => 1, "node_id" => 2, "value" => 100.0, "block" => "peak"
+        )
+        @test Scenarios.DeterministicLoadValue(d).block_name == "peak"
+    end
+
+    @testset "deterministic-load-value-missing-value" begin
+        d = Dict{String,Any}("bus_id" => 1, "node_id" => 2)
+        @test_throws r"Load - key 'value' not found" Scenarios.DeterministicLoadValue(d)
     end
 
     @testset "deterministic-load-value-invalid-bus-id-zero" begin
         d = Dict{String,Any}("bus_id" => 0, "node_id" => 1, "value" => 100.0)
-        e = CompositeException()
-        v = Scenarios.DeterministicLoadValue(d, e)
-        @test v === nothing
-        @test length(e) > 0
+        @test_throws r"Load - bus_id \(0\) must be positive" Scenarios.DeterministicLoadValue(
+            d
+        )
     end
 
     @testset "deterministic-load-value-invalid-node-id-zero" begin
         d = Dict{String,Any}("bus_id" => 1, "node_id" => 0, "value" => 100.0)
-        e = CompositeException()
-        v = Scenarios.DeterministicLoadValue(d, e)
-        @test v === nothing
-        @test length(e) > 0
+        @test_throws r"Load - node_id \(0\) must be positive" Scenarios.DeterministicLoadValue(
+            d
+        )
     end
 
     @testset "deterministic-load-value-negative-value-allowed" begin
-        # Negative load values should be allowed (e.g., generation at bus)
         d = Dict{String,Any}("bus_id" => 1, "node_id" => 1, "value" => -50.0)
-        e = CompositeException()
-        v = Scenarios.DeterministicLoadValue(d, e)
-        @test typeof(v) === Scenarios.DeterministicLoadValue
+        v = Scenarios.DeterministicLoadValue(d)
+        @test v isa Scenarios.DeterministicLoadValue
         @test v.value == -50.0
     end
 
-    # --- Duplicate bus/node pair ---
+    @testset "deterministic-load-invalid-row-throws" begin
+        d = deepcopy(MULTI_VALUE_LOAD_DICT)
+        d["values"][3]["bus_id"] = 0
+        @test_throws r"Load - bus_id \(0\) must be positive" Scenarios.DeterministicLoad(d)
+    end
+
+    # --- Consistency ---
 
     @testset "deterministic-load-duplicate-bus-node-pair" begin
         d = Dict{String,Any}(
@@ -92,18 +110,106 @@ MULTI_VALUE_LOAD_DICT = Dict{String,Any}(
                 Dict{String,Any}("bus_id" => 1, "node_id" => 1, "value" => 200.0),
             ],
         )
-        e = CompositeException()
-        load = Scenarios.DeterministicLoad(d, e)
-        @test load === nothing
-        @test length(e) > 0
+        load = Scenarios.DeterministicLoad(d)
+        @test_throws r"Load - duplicate entry for \(bus_id=1, node_id=1\)" Scenarios.check_consistency(
+            load
+        )
+    end
+
+    @testset "deterministic-load-duplicate-bus-node-block" begin
+        d = Dict{String,Any}(
+            "values" => [
+                Dict{String,Any}(
+                    "bus_id" => 1, "node_id" => 1, "value" => 100.0, "block" => "peak"
+                ),
+                Dict{String,Any}(
+                    "bus_id" => 1, "node_id" => 1, "value" => 200.0, "block" => "peak"
+                ),
+            ],
+        )
+        load = Scenarios.DeterministicLoad(d)
+        @test_throws r"Load - duplicate entry for \(bus_id=1, node_id=1, block='peak'\)" Scenarios.check_consistency(
+            load
+        )
+    end
+
+    @testset "deterministic-load-same-bus-node-different-blocks" begin
+        d = Dict{String,Any}(
+            "values" => [
+                Dict{String,Any}(
+                    "bus_id" => 1, "node_id" => 1, "value" => 100.0, "block" => "peak"
+                ),
+                Dict{String,Any}(
+                    "bus_id" => 1,
+                    "node_id" => 1,
+                    "value" => 200.0,
+                    "block" => "offpeak",
+                ),
+            ],
+        )
+        load = Scenarios.DeterministicLoad(d)
+        @test isnothing(Scenarios.check_consistency(load))
+    end
+
+    @testset "deterministic-load-consistency-valid" begin
+        load = Scenarios.DeterministicLoad(deepcopy(MULTI_VALUE_LOAD_DICT))
+        @test isnothing(Scenarios.check_consistency(load))
+    end
+
+    # --- CSV-backed load ---
+
+    @testset "deterministic-load-from-file" begin
+        cd(example_data_dir) do
+            load = Scenarios.DeterministicLoad(Dict{String,Any}("file" => "load.csv"))
+            @test load isa Scenarios.DeterministicLoad
+            @test length(load.values) > 0
+            @test Scenarios.__get_load(1, 2, load) == 75.0
+        end
+    end
+
+    @testset "deterministic-load-from-file-with-blocks" begin
+        cd(joinpath(example_dir, "..", "load_blocks", "data")) do
+            load = Scenarios.DeterministicLoad(Dict{String,Any}("file" => "load.csv"))
+            @test load isa Scenarios.DeterministicLoad
+            @test load.values[1].block_name == "peak"
+            @test isnothing(Scenarios.check_consistency(load))
+        end
+    end
+
+    @testset "deterministic-load-from-file-missing-file" begin
+        cd(example_data_dir) do
+            @test_throws r"missing\.csv not found!" Scenarios.DeterministicLoad(
+                Dict{String,Any}("file" => "missing.csv")
+            )
+        end
+    end
+
+    @testset "deterministic-load-from-file-invalid-row" begin
+        mktempdir() do dir
+            write(joinpath(dir, "load.csv"), "bus_id ,node_id ,value\n0 ,1 ,10.0\n")
+            cd(dir) do
+                @test_throws r"Load - bus_id \(0\) must be positive" Scenarios.DeterministicLoad(
+                    Dict{String,Any}("file" => "load.csv")
+                )
+            end
+        end
+    end
+
+    @testset "deterministic-load-from-file-empty-file" begin
+        mktempdir() do dir
+            write(joinpath(dir, "load.csv"), "bus_id ,node_id ,value\n")
+            cd(dir) do
+                @test_throws r"Load - values .* must be non-empty" Scenarios.DeterministicLoad(
+                    Dict{String,Any}("file" => "load.csv")
+                )
+            end
+        end
     end
 
     # --- Load lookup function ---
 
     @testset "deterministic-load-lookup-existing" begin
-        d, e = __renew(MULTI_VALUE_LOAD_DICT)
-        load = Scenarios.DeterministicLoad(d, e)
-        @test load !== nothing
+        load = Scenarios.DeterministicLoad(deepcopy(MULTI_VALUE_LOAD_DICT))
         @test Scenarios.__get_load(1, 1, load) == 100.0
         @test Scenarios.__get_load(1, 2, load) == 150.0
         @test Scenarios.__get_load(2, 1, load) == 200.0
@@ -111,9 +217,7 @@ MULTI_VALUE_LOAD_DICT = Dict{String,Any}(
     end
 
     @testset "deterministic-load-lookup-missing-defaults-to-zero" begin
-        d, e = __renew(DETERMINISTIC_LOAD_DICT)
-        load = Scenarios.DeterministicLoad(d, e)
-        @test load !== nothing
+        load = Scenarios.DeterministicLoad(deepcopy(DETERMINISTIC_LOAD_DICT))
         result = @test_logs (:warn,) Scenarios.__get_load(99, 99, load)
         @test result == 0.0
     end
@@ -145,16 +249,10 @@ MULTI_VALUE_LOAD_DICT = Dict{String,Any}(
                 ),
             ],
         )
-        ge = CompositeException()
-        graph = Scenarios.Graph(graph_d, ge)
-        @test graph !== nothing
-
-        load_values = [Scenarios.DeterministicLoadValue(1, 99, 100.0)]
-        load = Scenarios.DeterministicLoad(load_values)
-
-        e = CompositeException()
-        valid = Scenarios.__validate_deterministic_load_node_references!(load, graph, e)
-        @test valid == false
-        @test length(e) > 0
+        graph = Scenarios.Graph(graph_d)
+        load = Scenarios.DeterministicLoad([Scenarios.DeterministicLoadValue(1, 99, 100.0)])
+        @test_throws r"Load - node_id \(99\) not found in graph" Scenarios.__check_load_node_references(
+            load, graph
+        )
     end
 end

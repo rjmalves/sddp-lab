@@ -46,10 +46,12 @@ Build a minimal ScenariosData dict (without 'blocks' / 'stage_blocks') for testi
 Callers can add block keys as needed.
 """
 function _make_scenarios_base_dict()
+    # Copulas 1.0.1 rejects d=1 copulas ("a public copula requires dimension d >= 2"),
+    # so the fixture inflow has 2 hydros (duplicated marginal model, identity copula).
     naive_inflow_dict = Dict{String,Any}(
         "marginal_models" => [
             Dict{String,Any}(
-                "id" => 1,
+                "id" => id,
                 "distributions" => [
                     Dict{String,Any}(
                         "season" => 1,
@@ -57,11 +59,13 @@ function _make_scenarios_base_dict()
                         "parameters" => [70.0, 7.0],
                     ),
                 ],
-            ),
+            ) for id in 1:2
         ],
         "copulas" => [
             Dict{String,Any}(
-                "season" => 1, "kind" => "GaussianCopula", "parameters" => [[1.0]]
+                "season" => 1,
+                "kind" => "GaussianCopula",
+                "parameters" => [[1.0, 0.0], [0.0, 1.0]],
             ),
         ],
     )
@@ -119,7 +123,7 @@ function _chronological_blocks_dict()
 end
 
 # =====================================================================================
-# Tests for __build_block_config! via ScenariosData parsing
+# Tests for the block-config dispatch via ScenariosData(d)
 # =====================================================================================
 
 @testset "per-stage-block-configs" begin
@@ -129,10 +133,8 @@ end
     # ---------------------------------------------------------------------------------
     @testset "no-blocks-key-yields-empty-dict" begin
         d = _make_scenarios_base_dict()
-        e = CompositeException()
-        scenarios = Scenarios.ScenariosData(d, e)
-        @test length(e) == 0
-        @test scenarios !== nothing
+        scenarios = Scenarios.ScenariosData(d)
+        @test scenarios isa Scenarios.ScenariosData
         @test scenarios.block_configs isa Dict{Int,Scenarios.BlockConfig}
         @test isempty(scenarios.block_configs)
 
@@ -152,12 +154,10 @@ end
     @testset "legacy-blocks-key-applies-to-all-stages-with-warn" begin
         d = _make_scenarios_base_dict()
         d["blocks"] = _parallel_blocks_dict()
-        e = CompositeException()
 
         # The legacy path emits a @warn deprecation -- check it fires
-        scenarios = @test_logs (:warn, r"deprecated") Scenarios.ScenariosData(d, e)
-        @test length(e) == 0
-        @test scenarios !== nothing
+        scenarios = @test_logs (:warn, r"deprecated") Scenarios.ScenariosData(d)
+        @test scenarios isa Scenarios.ScenariosData
         @test scenarios.block_configs isa Dict{Int,Scenarios.BlockConfig}
 
         # Both stages in the two-stage graph must have entries
@@ -182,10 +182,8 @@ end
         d["stage_blocks"] = Dict{String,Any}(
             "1" => _parallel_blocks_dict(), "2" => _chronological_blocks_dict()
         )
-        e = CompositeException()
-        scenarios = Scenarios.ScenariosData(d, e)
-        @test length(e) == 0
-        @test scenarios !== nothing
+        scenarios = Scenarios.ScenariosData(d)
+        @test scenarios isa Scenarios.ScenariosData
 
         bc1 = Scenarios.get_block_config(scenarios, 1)
         bc2 = Scenarios.get_block_config(scenarios, 2)
@@ -208,51 +206,41 @@ end
             "1" => _parallel_blocks_dict(),
             "99" => _parallel_blocks_dict(),  # stage 99 not in graph
         )
-        e = CompositeException()
 
         # Should warn about stage 99 not in graph
-        scenarios = @test_logs (:warn, r"99") Scenarios.ScenariosData(d, e)
-        @test length(e) == 0
-        @test scenarios !== nothing
+        scenarios = @test_logs (:warn, r"99") Scenarios.ScenariosData(d)
+        @test scenarios isa Scenarios.ScenariosData
         # Stage 1 parsed correctly
         bc1 = Scenarios.get_block_config(scenarios, 1)
         @test bc1.mode == :parallel
+        # The unknown stage is still stored
+        @test haskey(scenarios.block_configs, 99)
         # Stage 2 not specified -> default
         bc2 = Scenarios.get_block_config(scenarios, 2)
         @test Scenarios.has_blocks(bc2) == false
     end
 
     # ---------------------------------------------------------------------------------
-    # 5. Both 'blocks' and 'stage_blocks' present: error in CompositeException
+    # 5. Both 'blocks' and 'stage_blocks' present: error
     # ---------------------------------------------------------------------------------
     @testset "both-keys-present-yields-error" begin
         d = _make_scenarios_base_dict()
         d["blocks"] = _parallel_blocks_dict()
         d["stage_blocks"] = Dict{String,Any}("1" => _parallel_blocks_dict())
-        e = CompositeException()
-
-        # Suppress the deprecation warn path (not reached, but safety net)
-        scenarios = Scenarios.ScenariosData(d, e)
-        @test scenarios === nothing
-        @test length(e) >= 1
-        error_msgs = [string(ex) for ex in e.exceptions]
-        @test any(
-            msg -> occursin("blocks", msg) && occursin("stage_blocks", msg), error_msgs
+        @test_throws r"Cannot specify both 'blocks' and 'stage_blocks'" Scenarios.ScenariosData(
+            d
         )
     end
 
     # ---------------------------------------------------------------------------------
-    # 6. stage_blocks with non-integer key: error in CompositeException
+    # 6. stage_blocks with non-integer key: error
     # ---------------------------------------------------------------------------------
     @testset "stage-blocks-non-integer-key-yields-error" begin
         d = _make_scenarios_base_dict()
         d["stage_blocks"] = Dict{String,Any}("abc" => _parallel_blocks_dict())
-        e = CompositeException()
-        scenarios = Scenarios.ScenariosData(d, e)
-        @test scenarios === nothing
-        @test length(e) >= 1
-        error_msgs = [string(ex) for ex in e.exceptions]
-        @test any(msg -> occursin("abc", msg), error_msgs)
+        @test_throws r"'stage_blocks' key 'abc' is not a valid integer stage index" Scenarios.ScenariosData(
+            d
+        )
     end
 
     # ---------------------------------------------------------------------------------
@@ -263,9 +251,8 @@ end
         d["stage_blocks"] = Dict{String,Any}(
             "1" => _parallel_blocks_dict(), "2" => _chronological_blocks_dict()
         )
-        e = CompositeException()
-        scenarios = Scenarios.ScenariosData(d, e)
-        @test scenarios !== nothing
+        scenarios = Scenarios.ScenariosData(d)
+        @test scenarios isa Scenarios.ScenariosData
 
         bc1 = Scenarios.get_block_config(scenarios, 1)
         @test bc1.mode == :parallel
@@ -287,9 +274,8 @@ end
             "1" => _parallel_blocks_dict(),
             # stage 2 not specified
         )
-        e = CompositeException()
-        scenarios = Scenarios.ScenariosData(d, e)
-        @test scenarios !== nothing
+        scenarios = Scenarios.ScenariosData(d)
+        @test scenarios isa Scenarios.ScenariosData
 
         bc2 = Scenarios.get_block_config(scenarios, 2)
         default = Scenarios.default_block_config()
@@ -306,10 +292,8 @@ end
         d["stage_blocks"] = Dict{String,Any}(
             "1" => _parallel_blocks_dict(), "2" => _chronological_blocks_dict()
         )
-        e = CompositeException()
-        scenarios = Scenarios.ScenariosData(d, e)
-        @test length(e) == 0
-        @test typeof(scenarios) === Scenarios.ScenariosData
+        scenarios = Scenarios.ScenariosData(d)
+        @test scenarios isa Scenarios.ScenariosData
         @test scenarios.block_configs isa Dict{Int,Scenarios.BlockConfig}
         @test length(scenarios.block_configs) == 2
         @test haskey(scenarios.block_configs, 1)
@@ -322,10 +306,8 @@ end
     @testset "integration-full-construction-legacy-blocks" begin
         d = _make_scenarios_base_dict()
         d["blocks"] = _parallel_blocks_dict()
-        e = CompositeException()
-        scenarios = @test_logs (:warn, r"deprecated") Scenarios.ScenariosData(d, e)
-        @test length(e) == 0
-        @test typeof(scenarios) === Scenarios.ScenariosData
+        scenarios = @test_logs (:warn, r"deprecated") Scenarios.ScenariosData(d)
+        @test scenarios isa Scenarios.ScenariosData
         # Two-stage graph -> two entries in the dict
         @test length(scenarios.block_configs) == 2
         @test Scenarios.get_block_config(scenarios, 1).mode == :parallel
@@ -347,13 +329,7 @@ end
                 ],
             ),
         )
-        e = CompositeException()
-        scenarios = Scenarios.ScenariosData(d, e)
-        @test scenarios === nothing
-        @test length(e) >= 1
-        error_msgs = [string(ex) for ex in e.exceptions]
-        @test any(msg -> occursin("block durations sum to", msg), error_msgs)
-        @test any(msg -> occursin("Stage 1", msg), error_msgs)
+        @test_throws r"Stage 1: block durations sum to" Scenarios.ScenariosData(d)
     end
 
     # ---------------------------------------------------------------------------------
@@ -363,10 +339,7 @@ end
         d = _make_scenarios_base_dict()
         # 240 + 480 = 720h matches the stage duration
         d["stage_blocks"] = Dict{String,Any}("1" => _parallel_blocks_dict())
-        e = CompositeException()
-        scenarios = Scenarios.ScenariosData(d, e)
-        @test length(e) == 0
-        @test scenarios !== nothing
+        @test Scenarios.ScenariosData(d) isa Scenarios.ScenariosData
     end
 
     # ---------------------------------------------------------------------------------
@@ -381,9 +354,35 @@ end
                     [Dict{String,Any}("name" => "b1", "duration_hours" => 8.0)],
             ),
         )
-        e = CompositeException()
-        scenarios = Scenarios.ScenariosData(d, e)
-        @test scenarios === nothing
-        @test length(e) >= 1
+        @test_throws r"Blocks config - " Scenarios.ScenariosData(d)
+    end
+
+    # ---------------------------------------------------------------------------------
+    # 14. Malformed containers: non-Dict 'blocks', 'stage_blocks' or stage entry
+    # ---------------------------------------------------------------------------------
+    @testset "legacy-blocks-not-a-dict-yields-error" begin
+        d = _make_scenarios_base_dict()
+        d["blocks"] = "peak"
+        @test_logs (:warn, r"deprecated") begin
+            @test_throws r"scenarios - 'blocks' must be a Dict, got String" Scenarios.ScenariosData(
+                d
+            )
+        end
+    end
+
+    @testset "stage-blocks-not-a-dict-yields-error" begin
+        d = _make_scenarios_base_dict()
+        d["stage_blocks"] = [_parallel_blocks_dict()]
+        @test_throws r"scenarios - 'stage_blocks' must be a Dict, got" Scenarios.ScenariosData(
+            d
+        )
+    end
+
+    @testset "stage-blocks-entry-not-a-dict-yields-error" begin
+        d = _make_scenarios_base_dict()
+        d["stage_blocks"] = Dict{String,Any}("1" => "peak")
+        @test_throws r"scenarios - 'stage_blocks' entry for stage 1 must be a Dict, got String" Scenarios.ScenariosData(
+            d
+        )
     end
 end

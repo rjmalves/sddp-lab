@@ -63,16 +63,16 @@ instances with a transition probability and discount rate.
 
 # Fields
 
-  - `source`: Reference to the source [`Node`](@ref).
-  - `target`: Reference to the target [`Node`](@ref).
+  - `source`: Id of the source [`Node`](@ref).
+  - `target`: Id of the target [`Node`](@ref).
   - `probability`: Transition probability (must be in `[0, 1]`).
   - `discount_rate`: Per-stage discount factor applied to future costs.
 
 See also: [`Graph`](@ref), [`Node`](@ref)
 """
 struct Edge
-    source::Ref{Node}
-    target::Ref{Node}
+    source::Integer
+    target::Integer
     probability::Real
     discount_rate::Real
 end
@@ -248,7 +248,7 @@ See also: [`Graph`](@ref), [`Node`](@ref)
 """
 function get_root_node_id(g::Graph)::Integer
     node_ids = Set(n.id for n in g.nodes)
-    target_ids = Set(e.target[].id for e in g.edges)
+    target_ids = Set(e.target for e in g.edges)
     return first(setdiff(node_ids, target_ids))
 end
 

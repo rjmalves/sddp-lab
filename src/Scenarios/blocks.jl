@@ -104,102 +104,37 @@ end
 
 const VALID_BLOCK_MODES = Set(["parallel", "chronological"])
 
-function __validate_block_mode!(d::Dict{String,Any}, e::CompositeException)::Bool
-    if !haskey(d, "mode")
-        push!(e, AssertionError("Blocks config missing required key 'mode'"))
-        return false
-    end
-    mode = d["mode"]
-    if !(mode isa String)
-        push!(
-            e, AssertionError("Blocks config 'mode' must be a String, got $(typeof(mode))")
-        )
-        return false
-    end
-    if !(mode in VALID_BLOCK_MODES)
-        push!(
-            e,
-            ErrorException(
-                "Blocks config 'mode' must be 'parallel' or 'chronological', got '$mode'"
-            ),
-        )
-        return false
-    end
-    return true
-end
-
-function __validate_block_definitions!(d::Dict{String,Any}, e::CompositeException)::Bool
-    if !haskey(d, "definitions")
-        push!(e, AssertionError("Blocks config missing required key 'definitions'"))
-        return false
-    end
-    defs = d["definitions"]
-    if !(defs isa Vector)
-        push!(e, AssertionError("Blocks config 'definitions' must be a Vector"))
-        return false
-    end
-    if isempty(defs)
-        push!(e, AssertionError("Blocks config 'definitions' must have at least one block"))
-        return false
-    end
-
-    valid = true
-    names_seen = Set{String}()
-    for (i, def) in enumerate(defs)
-        if !(def isa Dict)
-            push!(e, AssertionError("Block definition $i must be a Dict"))
-            valid = false
-            continue
-        end
-        if !haskey(def, "name") || !(def["name"] isa String)
-            push!(e, AssertionError("Block definition $i missing or invalid 'name'"))
-            valid = false
-        else
-            if def["name"] in names_seen
-                push!(
-                    e,
-                    AssertionError(
-                        "Block definition $i has duplicate name '$(def["name"])'"
-                    ),
-                )
-                valid = false
-            end
-            push!(names_seen, def["name"])
-        end
-        if !haskey(def, "duration_hours") || !(def["duration_hours"] isa Real)
-            push!(
-                e, AssertionError("Block definition $i missing or invalid 'duration_hours'")
-            )
-            valid = false
-        elseif def["duration_hours"] <= 0
-            push!(
-                e,
-                AssertionError(
-                    "Block definition $i 'duration_hours' must be positive, got $(def["duration_hours"])",
-                ),
-            )
-            valid = false
-        end
-    end
-    return valid
-end
-
 """
-    BlockConfig(d::Dict{String,Any}, e::CompositeException) -> Union{BlockConfig, Nothing}
+    BlockConfig(d::Dict{String,Any}) -> BlockConfig
 
 Construct a BlockConfig from a dictionary (the `"blocks"` key in scenarios JSON).
+Throws on the first invalid field.
 """
-function BlockConfig(d::Dict{String,Any}, e::CompositeException)::Union{BlockConfig,Nothing}
-    valid_mode = __validate_block_mode!(d, e)
-    valid_defs = __validate_block_definitions!(d, e)
-    if !(valid_mode && valid_defs)
-        return nothing
+function BlockConfig(d::Dict{String,Any})
+    label = "Blocks config"
+    assert_keys(d, ["mode", "definitions"]; label)
+    mode = d["mode"]
+    mode isa String || error("$label - 'mode' must be a String, got $(typeof(mode))")
+    mode in VALID_BLOCK_MODES ||
+        error("$label - 'mode' must be 'parallel' or 'chronological', got '$mode'")
+    defs = d["definitions"]
+    defs isa Vector || error("$label - 'definitions' must be a Vector")
+    isempty(defs) && error("$label - 'definitions' must have at least one block")
+    names = Set{String}()
+    blocks = Block[]
+    for (i, def) in enumerate(defs)
+        def_label = "$label - Block definition $i"
+        def isa Dict || error("$def_label must be a Dict")
+        get(def, "name", nothing) isa String ||
+            error("$def_label missing or invalid 'name'")
+        def["name"] in names && error("$def_label has duplicate name '$(def["name"])'")
+        push!(names, def["name"])
+        get(def, "duration_hours", nothing) isa Real ||
+            error("$def_label missing or invalid 'duration_hours'")
+        def["duration_hours"] > 0 || error(
+            "$def_label 'duration_hours' must be positive, got $(def["duration_hours"])"
+        )
+        push!(blocks, Block(def["name"], Float64(def["duration_hours"])))
     end
-
-    mode = Symbol(d["mode"])
-    blocks = Block[
-        Block(def["name"], Float64(def["duration_hours"])) for def in d["definitions"]
-    ]
-
-    return BlockConfig(mode, blocks)
+    return BlockConfig(Symbol(mode), blocks)
 end

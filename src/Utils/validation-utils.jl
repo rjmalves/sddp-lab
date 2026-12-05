@@ -25,14 +25,6 @@ function __validate_key_types!(
     return valid
 end
 
-function __validate_kind_params_keys!(d::Dict, e::CompositeException)::Bool
-    keys = ["kind", "params"]
-    keys_types = [String, Dict{String,Any}]
-    valid_keys = __validate_keys!(d, keys, e)
-    valid_types = valid_keys && __validate_key_types!(d, keys, keys_types, e)
-    return valid_types
-end
-
 # FILE VALIDATORS --------------------------------------------------------------------------
 
 function __validate_file!(path::String)
@@ -49,12 +41,7 @@ end
 
 function __dataframe_to_dict(df::DataFrame)::Vector{Dict{String,Any}}
     columns = names(df)
-    d::Vector{Dict{String,Any}} = []
-    for i in 1:nrow(df)
-        push!(d, Dict{String,Any}(name => df[i, name] for name in columns))
-    end
-
-    return d
+    return [Dict{String,Any}(name => df[i, name] for name in columns) for i in 1:nrow(df)]
 end
 
 function __validate_required_default_values!(
@@ -90,11 +77,7 @@ function __try_conversion!(d::Dict, k::String, t::Type{String})
 end
 
 function __try_conversion!(d::Dict, k::String, t::Union{Type{DateTime},Type{Date}})
-    if t === DateTime
-        return d[k] = DateTime(d[k])
-    else
-        return d[k] = Date(d[k])
-    end
+    return d[k] = t(d[k])
 end
 
 function __try_conversion!(d::Dict, k::String, t::Type{Matrix{T}} where {T})

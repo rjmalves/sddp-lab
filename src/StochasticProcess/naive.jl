@@ -45,7 +45,7 @@ struct Naive <: AbstractStochasticProcess
     copulas::Dict{Integer,Copula}
 end
 
-function Naive(d::Dict{String,Any}, e::CompositeException)::Naive
+function Naive(d::Dict{String,Any})::Naive
     return Naive(__build_unitarynaives(d), __build_copulas(d))
 end
 
