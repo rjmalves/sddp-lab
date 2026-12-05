@@ -25,27 +25,25 @@ function quiet_build(study)
 end
 
 function quiet_read(path)
-    e = CompositeException()
-    study = with_logger(NullLogger()) do
-        SDDPlab.read_study(path; e = e)
+    return with_logger(NullLogger()) do
+        SDDPlab.read_study(path)
     end
-    return study, e
 end
 
 # Warm up the JIT on the smallest case before benchmarking
 function warmup()
     example_dir = joinpath(@__DIR__, "..", "example", "1dtoy")
-    study, _ = quiet_read(example_dir)
+    study = quiet_read(example_dir)
     quiet_build(study)
     return nothing
 end
 
 function run_benchmarks()
-    println("=" ^ 60)
+    println("="^60)
     println("SDDPlab.build benchmark")
     println("Julia version: ", VERSION)
     println("Date: ", Dates.now())
-    println("=" ^ 60)
+    println("="^60)
     println()
 
     warmup()
@@ -56,9 +54,10 @@ function run_benchmarks()
 
     for case in cases
         example_dir = joinpath(@__DIR__, "..", "example", case)
-        study, e = quiet_read(example_dir)
-        if length(e) > 0
-            @warn "Errors reading study for $case" errors=e
+        study = try
+            quiet_read(example_dir)
+        catch ex
+            @warn "Errors reading study for $case" exception = ex
             continue
         end
 
@@ -75,8 +74,8 @@ function run_benchmarks()
         println()
     end
 
-    println("=" ^ 60)
-    println("Benchmark complete.")
+    println("="^60)
+    return println("Benchmark complete.")
 end
 
 run_benchmarks()

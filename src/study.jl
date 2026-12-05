@@ -27,35 +27,16 @@ struct Study
     engine::Engine
 end
 
-function Study(d::Dict{String,Any}, e::CompositeException)
-    valid_internals = __build_study_internals_from_dicts!(d, e)
-    valid_keys_types = valid_internals && __validate_study_keys_types!(d, e)
-    valid_content = valid_keys_types && __validate_study_content!(d, e)
-    valid_consistency = valid_content && __validate_study_consistency!(d, e)
-
-    return if valid_consistency
-        Study(d["inputs"], d["engine"])
-    else
-        nothing
-    end
+function Study(d::Dict{String,Any})
+    label = "Study"
+    assert_keys(d, STUDY_SCHEMA; label)
+    assert_types!(d, STUDY_SCHEMA; label)
+    inputs = InputsData(d["inputs"])
+    engine = __single_object_factory(Engines, d["engine"], Engine; label = "engine")
+    return Study(inputs, engine)
 end
 
-function Study(filename::String, e::CompositeException)
-    d = read_jsonc(filename, e)
-    valid_jsonc = d !== nothing
-    valid = valid_jsonc && __cast_study_internals_from_files!(d, e)
-
-    return valid ? Study(d, e) : nothing
-end
-
-function __log_errors(e::CompositeException)
-    has_errors = length(e) > 0
-    has_errors && @info "Errors found:"
-    for m in e
-        @error m.msg
-    end
-    return has_errors
-end
+Study(filename::String) = Study(read_jsonc(filename))
 
 """
     read_study(path) -> Study
@@ -66,8 +47,9 @@ The function expects a `main.jsonc` file in `path` that describes all input
 sub-modules and the engine configuration. All file references inside
 `main.jsonc` are resolved relative to `path`.
 
-Validation errors are accumulated and logged via `@error` before the function
-returns. If validation fails the returned value is `nothing`.
+Throws an `ErrorException` whose message starts with the failing entity's label
+(for example `Bus 3 - …`) on the first invalid input. The working directory is
+restored on success and on error.
 
 # Arguments
 
@@ -77,19 +59,11 @@ returns. If validation fails the returned value is `nothing`.
 
 ```julia
 study = read_study("/path/to/my_study")
-isnothing(study) && error("Study validation failed")
 ```
 
 See also: [`build`](@ref), [`Study`](@ref)
 """
-function read_study(path::String; e = CompositeException())::Study
-    original_pwd = pwd()
-    cd(path)
-    study = Study("main.jsonc", e)
-    cd(original_pwd)
-    __log_errors(e)
-    return study
-end
+read_study(path::String)::Study = cd(() -> Study("main.jsonc"), path)
 
 """
     build(study) -> Model

@@ -565,20 +565,14 @@ function __generate_subproblem_builder(
 
     s_flow = get_scaling_factor(scaling, FLOW_SCALE)
     if s_flow != DEFAULT_SCALING_FACTOR
-        for (state, saa_stages) in SAA
-            for stage_idx in eachindex(saa_stages)
-                saa_stages[stage_idx] = saa_stages[stage_idx] ./ s_flow
-            end
+        for stage_idx in eachindex(SAA)
+            SAA[stage_idx] = SAA[stage_idx] ./ s_flow
         end
     end
 
     if method isa InflowTruncation || method isa InflowTruncationWithPenalty
-        for (state, saa_stages) in SAA
-            for stage_idx in eachindex(saa_stages)
-                saa_stages[stage_idx] = [
-                    max.(0.0, omega) for omega in saa_stages[stage_idx]
-                ]
-            end
+        for stage_idx in eachindex(SAA)
+            SAA[stage_idx] = [max.(0.0, omega) for omega in SAA[stage_idx]]
         end
     end
 

@@ -86,8 +86,7 @@ Each entry in `"parameters"` must have:
   - `"values"`: non-empty Array
   - `"label"`: non-empty String
 
-Errors are accumulated via `CompositeException` and thrown together when
-validation fails.
+Throws an `ErrorException` describing the first invalid entry.
 
 # Example
 
@@ -96,146 +95,82 @@ cfg = read_sensitivity_config("/path/to/sensitivity.jsonc")
 ```
 """
 function read_sensitivity_config(path::String)::SensitivityConfig
-    e = CompositeException()
-
     abs_path = abspath(path)
     sensitivity_dir = dirname(abs_path)
 
-    d = nothing
-    original_pwd = pwd()
-    try
-        cd(sensitivity_dir)
-        d = read_jsonc(basename(abs_path), e)
-    finally
-        cd(original_pwd)
-    end
+    d = read_jsonc(abs_path)
 
-    d === nothing && throw(e)
-
-    if !haskey(d, "base_study")
-        push!(e, ErrorException("sensitivity.jsonc is missing required key \"base_study\""))
-    end
-    if !haskey(d, "parameters")
-        push!(e, ErrorException("sensitivity.jsonc is missing required key \"parameters\""))
-    end
-    !isempty(e) && throw(e)
+    haskey(d, "base_study") ||
+        error("sensitivity.jsonc is missing required key \"base_study\"")
+    haskey(d, "parameters") ||
+        error("sensitivity.jsonc is missing required key \"parameters\"")
 
     raw_base = d["base_study"]
-    if !(raw_base isa String)
-        push!(e, ErrorException("\"base_study\" must be a String, got $(typeof(raw_base))"))
-        throw(e)
-    end
+    raw_base isa String || error("\"base_study\" must be a String, got $(typeof(raw_base))")
 
     base_study =
         isabspath(raw_base) ? raw_base : normpath(joinpath(sensitivity_dir, raw_base))
 
-    if !isdir(base_study)
-        push!(e, ErrorException("base_study directory not found: \"$base_study\""))
-    end
-    if !isfile(joinpath(base_study, "main.jsonc"))
-        push!(
-            e,
-            ErrorException(
-                "base_study directory \"$base_study\" does not contain a main.jsonc"
-            ),
-        )
-    end
+    isdir(base_study) || error("base_study directory not found: \"$base_study\"")
+    isfile(joinpath(base_study, "main.jsonc")) ||
+        error("base_study directory \"$base_study\" does not contain a main.jsonc")
 
     raw_output = get(d, "output_dir", "sensitivity_results")
-    if !(raw_output isa String)
-        push!(
-            e, ErrorException("\"output_dir\" must be a String, got $(typeof(raw_output))")
-        )
-        raw_output = "sensitivity_results"
-    end
+    raw_output isa String ||
+        error("\"output_dir\" must be a String, got $(typeof(raw_output))")
     output_dir =
         isabspath(raw_output) ? raw_output : normpath(joinpath(sensitivity_dir, raw_output))
 
     mode = get(d, "mode", "oat")
     if !(mode isa String)
-        push!(e, ErrorException("\"mode\" must be a String, got $(typeof(mode))"))
-        mode = "oat"
+        error("\"mode\" must be a String, got $(typeof(mode))")
     elseif mode != "oat" && mode != "factorial"
-        push!(e, ErrorException("\"mode\" must be \"oat\" or \"factorial\", got \"$mode\""))
-        mode = "oat"
+        error("\"mode\" must be \"oat\" or \"factorial\", got \"$mode\"")
     end
 
     raw_overrides = get(d, "base_overrides", Dict{String,Any}())
-    if !(raw_overrides isa Dict)
-        push!(
-            e,
-            ErrorException(
-                "\"base_overrides\" must be a Dict, got $(typeof(raw_overrides))"
-            ),
-        )
-        raw_overrides = Dict{String,Any}()
-    end
+    raw_overrides isa Dict ||
+        error("\"base_overrides\" must be a Dict, got $(typeof(raw_overrides))")
     base_overrides = convert(Dict{String,Any}, raw_overrides)
 
     overwrite = get(d, "overwrite", false)
-    if !(overwrite isa Bool)
-        push!(e, ErrorException("\"overwrite\" must be a Bool, got $(typeof(overwrite))"))
-        overwrite = false
-    end
+    overwrite isa Bool || error("\"overwrite\" must be a Bool, got $(typeof(overwrite))")
 
     raw_params = d["parameters"]
-    if !(raw_params isa Vector)
-        push!(
-            e, ErrorException("\"parameters\" must be an Array, got $(typeof(raw_params))")
-        )
-        throw(e)
-    end
-    if isempty(raw_params)
-        push!(e, ErrorException("\"parameters\" must not be empty"))
-        throw(e)
-    end
+    raw_params isa Vector ||
+        error("\"parameters\" must be an Array, got $(typeof(raw_params))")
+    isempty(raw_params) && error("\"parameters\" must not be empty")
 
     parameters = SensitivityParameter[]
 
     for (idx, raw_p) in enumerate(raw_params)
-        if !(raw_p isa Dict)
-            push!(
-                e, ErrorException("parameters[$idx] must be a Dict, got $(typeof(raw_p))")
-            )
-            continue
-        end
+        raw_p isa Dict || error("parameters[$idx] must be a Dict, got $(typeof(raw_p))")
 
         if !haskey(raw_p, "path")
-            push!(e, ErrorException("parameters[$idx] is missing required key \"path\""))
+            error("parameters[$idx] is missing required key \"path\"")
         elseif !(raw_p["path"] isa String) || isempty(raw_p["path"])
-            push!(
-                e,
-                ErrorException(
-                    "parameters[$idx].path must be a non-empty String, got $(repr(raw_p["path"]))",
-                ),
+            error(
+                "parameters[$idx].path must be a non-empty String, got $(repr(raw_p["path"]))",
             )
         end
 
         if !haskey(raw_p, "label")
-            push!(e, ErrorException("parameters[$idx] is missing required key \"label\""))
+            error("parameters[$idx] is missing required key \"label\"")
         elseif !(raw_p["label"] isa String) || isempty(raw_p["label"])
-            push!(
-                e,
-                ErrorException(
-                    "parameters[$idx].label must be a non-empty String, got $(repr(raw_p["label"]))",
-                ),
+            error(
+                "parameters[$idx].label must be a non-empty String, got $(repr(raw_p["label"]))",
             )
         end
 
         if !haskey(raw_p, "values")
-            push!(e, ErrorException("parameters[$idx] is missing required key \"values\""))
+            error("parameters[$idx] is missing required key \"values\"")
         elseif !(raw_p["values"] isa Vector)
-            push!(
-                e,
-                ErrorException(
-                    "parameters[$idx].values must be an Array, got $(typeof(raw_p["values"]))",
-                ),
+            error(
+                "parameters[$idx].values must be an Array, got $(typeof(raw_p["values"]))"
             )
         elseif isempty(raw_p["values"])
-            push!(e, ErrorException("parameters[$idx].values must not be empty"))
+            error("parameters[$idx].values must not be empty")
         end
-
-        !isempty(e) && continue
 
         push!(
             parameters,
@@ -244,8 +179,6 @@ function read_sensitivity_config(path::String)::SensitivityConfig
             ),
         )
     end
-
-    !isempty(e) && throw(e)
 
     return SensitivityConfig(
         base_study, output_dir, mode, base_overrides, parameters, overwrite
@@ -338,7 +271,6 @@ function _sanitize_config_name(s::String)::String
     result = replace(result, r"[^a-z0-9_-]" => "_")
     result = replace(result, r"_+" => "_")
     result = strip(result, '_')
-    result = String(result)  # strip returns SubString; ensure concrete String
     result = first(result, 60)
     result = strip(result, '_')
     result = String(result)
@@ -395,14 +327,14 @@ function _unique_name(raw_name::String, seen::Dict{String,Int})::String
     if !haskey(seen, raw_name)
         seen[raw_name] = 1
         return raw_name
-    else
-        count = seen[raw_name] + 1
-        seen[raw_name] = count
-        candidate = "$(raw_name)_$(count)"
-        # Track suffixed name to avoid collision with an explicitly-named config
-        seen[candidate] = get(seen, candidate, 0) + 1
-        return candidate
     end
+
+    count = seen[raw_name] + 1
+    seen[raw_name] = count
+    candidate = "$(raw_name)_$(count)"
+    # Track suffixed name to avoid collision with an explicitly-named config
+    seen[candidate] = get(seen, candidate, 0) + 1
+    return candidate
 end
 
 function _write_sensitivity_summary(
@@ -426,11 +358,8 @@ function _build_summary_rows(
     name_to_idx::Dict{String,Int},
     config::SensitivityConfig,
 )
-    if config.mode == "oat"
-        return _oat_summary_rows(results, name_to_idx, config)
-    else
-        return _factorial_summary_rows(results, name_to_idx, config)
-    end
+    config.mode == "oat" && return _oat_summary_rows(results, name_to_idx, config)
+    return _factorial_summary_rows(results, name_to_idx, config)
 end
 
 function _oat_summary_rows(
@@ -439,13 +368,10 @@ function _oat_summary_rows(
     config::SensitivityConfig,
 )
     config_metadata = Dict{Int,Tuple{String,String}}()
-    seen_names = Dict{String,Int}()
     oat_idx = 0
     for param in config.parameters
         for value in param.values
             oat_idx += 1
-            raw_name = _sanitize_config_name("$(param.label)_$(value)")
-            _unique_name(raw_name, seen_names)  # simulate same naming as _generate_oat_configs
             config_metadata[oat_idx] = (param.label, string(value))
         end
     end

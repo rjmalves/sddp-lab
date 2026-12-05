@@ -416,7 +416,9 @@ end
             }
             """
             path = _write_sensitivity_jsonc(tmpdir, content)
-            @test_throws CompositeException read_sensitivity_config(path)
+            @test_throws r"missing required key \"base_study\"" read_sensitivity_config(
+                path
+            )
         end
 
         @testset "missing parameters throws" begin
@@ -427,7 +429,9 @@ end
             }
             """
             path = _write_sensitivity_jsonc(tmpdir, content)
-            @test_throws CompositeException read_sensitivity_config(path)
+            @test_throws r"missing required key \"parameters\"" read_sensitivity_config(
+                path
+            )
         end
 
         @testset "empty parameters array throws" begin
@@ -439,7 +443,7 @@ end
             }
             """
             path = _write_sensitivity_jsonc(tmpdir, content)
-            @test_throws CompositeException read_sensitivity_config(path)
+            @test_throws r"\"parameters\" must not be empty" read_sensitivity_config(path)
         end
 
         @testset "invalid mode throws" begin
@@ -454,7 +458,9 @@ end
             }
             """
             path = _write_sensitivity_jsonc(tmpdir, content)
-            @test_throws CompositeException read_sensitivity_config(path)
+            @test_throws r"\"mode\" must be \"oat\" or \"factorial\"" read_sensitivity_config(
+                path
+            )
         end
 
         @testset "parameter missing path throws" begin
@@ -468,7 +474,9 @@ end
             }
             """
             path = _write_sensitivity_jsonc(tmpdir, content)
-            @test_throws CompositeException read_sensitivity_config(path)
+            @test_throws r"parameters\[1\] is missing required key \"path\"" read_sensitivity_config(
+                path
+            )
         end
 
         @testset "parameter with empty values throws" begin
@@ -482,7 +490,9 @@ end
             }
             """
             path = _write_sensitivity_jsonc(tmpdir, content)
-            @test_throws CompositeException read_sensitivity_config(path)
+            @test_throws r"parameters\[1\]\.values must not be empty" read_sensitivity_config(
+                path
+            )
         end
 
         @testset "base_study not a directory throws" begin
@@ -495,7 +505,7 @@ end
             }
             """
             path = _write_sensitivity_jsonc(tmpdir, content)
-            @test_throws CompositeException read_sensitivity_config(path)
+            @test_throws r"base_study directory not found" read_sensitivity_config(path)
         end
 
         @testset "relative base_study resolved against sensitivity dir" begin
@@ -597,7 +607,7 @@ end
 
             content = _minimal_oat_jsonc(example, out_dir; overwrite = false)
             path = _write_sensitivity_jsonc(tmpdir, content)
-            @test_throws Exception run_sensitivity(path)
+            @test_throws r"Output directory .* is not empty" run_sensitivity(path)
         end
     end
 end

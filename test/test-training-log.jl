@@ -25,10 +25,8 @@ using Test
                 "parallel_scheme" =>
                     Dict{String,Any}("kind" => "Serial", "params" => Dict{String,Any}()),
             )
-            e = CompositeException()
-            result = Engines.SDDPPolicyTaskDefinition(policy_dict, e)
-            @test result !== nothing
-            @test length(e) == 0
+            result = Engines.SDDPPolicyTaskDefinition(policy_dict)
+            @test result isa Engines.SDDPPolicyTaskDefinition
             @test result.logging isa Engines.TrainingLogConfig
             @test result.logging.log_file == ""
             @test result.logging.log_frequency == 1
@@ -43,10 +41,8 @@ using Test
                 "log_every_iteration" => true,
                 "print_level" => 2,
             )
-            e = CompositeException()
-            result = Engines.TrainingLogConfig(logging_dict, e)
-            @test result !== nothing
-            @test length(e) == 0
+            result = Engines.TrainingLogConfig(logging_dict)
+            @test result isa Engines.TrainingLogConfig
             @test result.log_file == "/tmp/test.log"
             @test result.log_frequency == 5
             @test result.log_every_iteration == true
@@ -55,10 +51,8 @@ using Test
 
         @testset "partial-fields-use-defaults" begin
             logging_dict = Dict{String,Any}("log_frequency" => 10)
-            e = CompositeException()
-            result = Engines.TrainingLogConfig(logging_dict, e)
-            @test result !== nothing
-            @test length(e) == 0
+            result = Engines.TrainingLogConfig(logging_dict)
+            @test result isa Engines.TrainingLogConfig
             @test result.log_file == ""
             @test result.log_frequency == 10
             @test result.log_every_iteration == false
@@ -69,42 +63,37 @@ using Test
     @testset "config-validation-errors" begin
         @testset "negative-log-frequency" begin
             logging_dict = Dict{String,Any}("log_frequency" => -1)
-            e = CompositeException()
-            result = Engines.TrainingLogConfig(logging_dict, e)
-            @test result === nothing
-            @test length(e) > 0
+            @test_throws r"TrainingLogConfig - log_frequency \(-1\) must be positive" Engines.TrainingLogConfig(
+                logging_dict
+            )
         end
 
         @testset "zero-log-frequency" begin
             logging_dict = Dict{String,Any}("log_frequency" => 0)
-            e = CompositeException()
-            result = Engines.TrainingLogConfig(logging_dict, e)
-            @test result === nothing
-            @test length(e) > 0
+            @test_throws r"TrainingLogConfig - log_frequency \(0\) must be positive" Engines.TrainingLogConfig(
+                logging_dict
+            )
         end
 
         @testset "print-level-out-of-range-negative" begin
             logging_dict = Dict{String,Any}("print_level" => -1)
-            e = CompositeException()
-            result = Engines.TrainingLogConfig(logging_dict, e)
-            @test result === nothing
-            @test length(e) > 0
+            @test_throws r"TrainingLogConfig - print_level \(-1\) must be in \[0, 2\]" Engines.TrainingLogConfig(
+                logging_dict
+            )
         end
 
         @testset "print-level-out-of-range-high" begin
             logging_dict = Dict{String,Any}("print_level" => 3)
-            e = CompositeException()
-            result = Engines.TrainingLogConfig(logging_dict, e)
-            @test result === nothing
-            @test length(e) > 0
+            @test_throws r"TrainingLogConfig - print_level \(3\) must be in \[0, 2\]" Engines.TrainingLogConfig(
+                logging_dict
+            )
         end
 
         @testset "invalid-log-frequency-type" begin
             logging_dict = Dict{String,Any}("log_frequency" => "not_a_number")
-            e = CompositeException()
-            result = Engines.TrainingLogConfig(logging_dict, e)
-            @test result === nothing
-            @test length(e) > 0
+            @test_throws r"TrainingLogConfig - Key 'log_frequency' .* can't be converted" Engines.TrainingLogConfig(
+                logging_dict
+            )
         end
     end
 
@@ -126,10 +115,8 @@ using Test
                     Dict{String,Any}("kind" => "Serial", "params" => Dict{String,Any}()),
                 "logging" => Dict{String,Any}("log_frequency" => 2, "print_level" => 0),
             )
-            e = CompositeException()
-            result = Engines.SDDPPolicyTaskDefinition(policy_dict, e)
-            @test result !== nothing
-            @test length(e) == 0
+            result = Engines.SDDPPolicyTaskDefinition(policy_dict)
+            @test result isa Engines.SDDPPolicyTaskDefinition
             @test result.logging.log_frequency == 2
             @test result.logging.print_level == 0
         end
@@ -151,10 +138,9 @@ using Test
                     Dict{String,Any}("kind" => "Serial", "params" => Dict{String,Any}()),
                 "logging" => Dict{String,Any}("log_frequency" => -5),
             )
-            e = CompositeException()
-            result = Engines.SDDPPolicyTaskDefinition(policy_dict, e)
-            @test result === nothing
-            @test length(e) > 0
+            @test_throws r"TrainingLogConfig - log_frequency \(-5\) must be positive" Engines.SDDPPolicyTaskDefinition(
+                policy_dict
+            )
         end
     end
 
@@ -191,9 +177,7 @@ using Test
 
     @testset "integration-e2e" begin
         @testset "train-returns-training-log" begin
-            e = CompositeException()
-            study = SDDPlab.read_study(example_dir; e = e)
-            @test length(e) == 0
+            study = SDDPlab.read_study(example_dir)
 
             local artifact
             @suppress begin
@@ -216,9 +200,7 @@ using Test
         end
 
         @testset "save-policy-writes-training-log-csv" begin
-            e = CompositeException()
-            study = SDDPlab.read_study(example_dir; e = e)
-            @test length(e) == 0
+            study = SDDPlab.read_study(example_dir)
 
             mktempdir() do tmpdir
                 local artifact
@@ -254,9 +236,7 @@ using Test
         end
 
         @testset "save-policy-writes-training-log-parquet" begin
-            e = CompositeException()
-            study = SDDPlab.read_study(example_dir; e = e)
-            @test length(e) == 0
+            study = SDDPlab.read_study(example_dir)
 
             mktempdir() do tmpdir
                 @suppress begin
@@ -271,9 +251,7 @@ using Test
         end
 
         @testset "save-policy-also-writes-cuts-and-convergence" begin
-            e = CompositeException()
-            study = SDDPlab.read_study(example_dir; e = e)
-            @test length(e) == 0
+            study = SDDPlab.read_study(example_dir)
 
             mktempdir() do tmpdir
                 @suppress begin
@@ -319,10 +297,8 @@ using Test
                 ),
             ),
         )
-        e = CompositeException()
-        engine = Engines.SDDPEngine(params, e)
-        @test engine !== nothing
-        @test length(e) == 0
+        engine = Engines.SDDPEngine(params)
+        @test engine isa Engines.SDDPEngine
         @test engine.policy.logging.log_frequency == 2
         @test engine.policy.logging.print_level == 0
         @test engine.policy.logging.log_every_iteration == true

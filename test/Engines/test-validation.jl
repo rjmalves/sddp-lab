@@ -156,7 +156,7 @@ ENGINE_DICT_WITHOUT_VALIDATION = Dict{String,Any}(
                 Engines, d["engine"], Engines.Engine; label = "engine"
             )
             @test engine isa Engines.SDDPEngine
-            @test engine.validation !== nothing
+            @test !isnothing(engine.validation)
             @test engine.validation isa Engines.OutOfSampleValidation
             @test engine.validation.num_simulations == 50
             @test engine.validation.seed == 99999
@@ -169,7 +169,7 @@ ENGINE_DICT_WITHOUT_VALIDATION = Dict{String,Any}(
                 Engines, d["engine"], Engines.Engine; label = "engine"
             )
             @test engine isa Engines.SDDPEngine
-            @test engine.validation === nothing
+            @test isnothing(engine.validation)
         end
 
         @testset "engine-invalid-validation-dict" begin
@@ -196,7 +196,7 @@ ENGINE_DICT_WITHOUT_VALIDATION = Dict{String,Any}(
                 Engines, d["engine"], Engines.Engine; label = "engine"
             )::Engines.SDDPEngine
             val = Engines.get_validation_definition(engine)
-            @test val !== nothing
+            @test !isnothing(val)
             @test val isa Engines.OutOfSampleValidation
         end
 
@@ -206,7 +206,7 @@ ENGINE_DICT_WITHOUT_VALIDATION = Dict{String,Any}(
                 Engines, d["engine"], Engines.Engine; label = "engine"
             )::Engines.SDDPEngine
             val = Engines.get_validation_definition(engine)
-            @test val === nothing
+            @test isnothing(val)
         end
     end
 
@@ -292,9 +292,7 @@ ENGINE_DICT_WITHOUT_VALIDATION = Dict{String,Any}(
         @testset "validate-with-1dtoy" begin
             using HiGHS
 
-            e = CompositeException()
-            study = SDDPlab.read_study(example_dir; e = e)
-            @test length(e) == 0
+            study = SDDPlab.read_study(example_dir)
 
             @suppress begin
                 model = SDDPlab.build(study)
@@ -323,8 +321,7 @@ ENGINE_DICT_WITHOUT_VALIDATION = Dict{String,Any}(
         @testset "save-validation" begin
             using HiGHS
 
-            e = CompositeException()
-            study = SDDPlab.read_study(example_dir; e = e)
+            study = SDDPlab.read_study(example_dir)
 
             @suppress begin
                 model = SDDPlab.build(study)
@@ -352,8 +349,7 @@ ENGINE_DICT_WITHOUT_VALIDATION = Dict{String,Any}(
         @testset "different-seeds-produce-different-scenarios" begin
             using HiGHS
 
-            e = CompositeException()
-            study = SDDPlab.read_study(example_dir; e = e)
+            study = SDDPlab.read_study(example_dir)
 
             @suppress begin
                 model = SDDPlab.build(study)
@@ -458,10 +454,8 @@ ENGINE_DICT_WITHOUT_VALIDATION = Dict{String,Any}(
                     Dict{String,Any}("stochastic_process" => _make_ar_dict_val(50.0, 10.0)),
                 "load" => _make_load_dict_val(2),
             )
-            e = CompositeException()
-            scenarios = Scenarios.ScenariosData(scenarios_d, e)
-            @test scenarios !== nothing
-            @test length(e) == 0
+            scenarios = Scenarios.ScenariosData(scenarios_d)
+            @test scenarios isa Scenarios.ScenariosData
 
             num_stages = 2
             branchings = 15
@@ -491,19 +485,19 @@ ENGINE_DICT_WITHOUT_VALIDATION = Dict{String,Any}(
                 Engines, d["engine"], Engines.Engine; label = "engine"
             )::Engines.SDDPEngine
 
-            @test Engines.get_validation_definition(engine) === nothing
+            @test isnothing(Engines.get_validation_definition(engine))
         end
 
         @testset "validate-with-config-from-jsonc" begin
             using HiGHS
 
             # Manually create a study-like scenario with validation config
-            e = CompositeException()
-            study = SDDPlab.read_study(example_dir; e = e)
-            @test length(e) == 0
+            study = SDDPlab.read_study(example_dir)
 
             # The 1dtoy example doesn't have validation, so validate should fail
-            @test_throws ErrorException SDDPlab.validate(study, SDDPlab.build(study))
+            @test_throws r"No validation configuration in engine" SDDPlab.validate(
+                study, SDDPlab.build(study)
+            )
         end
     end
 end

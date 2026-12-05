@@ -1,5 +1,6 @@
 using SDDPlab: SDDPlab
 import SDDPlab: Engines
+using JSON
 using Suppressor
 using Logging
 
@@ -36,10 +37,10 @@ end
 
 @testset "main" begin
     @testset "main_success" begin
-        e = CompositeException()
         using HiGHS
         @suppress begin
-            original = SDDPlab.read_study(example_dir; e = e)
+            original = SDDPlab.read_study(example_dir)
+            @test original isa SDDPlab.Study
             study = _fast_study(original)
             model = SDDPlab.build(study, HiGHS.Optimizer)
             policy = SDDPlab.train(study, model)
@@ -49,16 +50,13 @@ end
             simulation = SDDPlab.simulate(study, model)
             SDDPlab.save_simulation(study, simulation, ".", SDDPlab.ParquetFormat())
         end
-        @test length(e) == 0
     end
 
     @testset "1dsin-pipeline" begin
         using HiGHS
         example_1dsin = joinpath(@__DIR__, "..", "example", "1dsin")
         @suppress begin
-            e = CompositeException()
-            original = SDDPlab.read_study(example_1dsin; e = e)
-            @test length(e) == 0
+            original = SDDPlab.read_study(example_1dsin)
             study = _fast_study(original)
             model = SDDPlab.build(study, HiGHS.Optimizer)
             policy = SDDPlab.train(study, model)
@@ -72,9 +70,7 @@ end
         using HiGHS
         example_1dsin_ar = joinpath(@__DIR__, "..", "example", "1dsin_ar")
         @suppress begin
-            e = CompositeException()
-            original = SDDPlab.read_study(example_1dsin_ar; e = e)
-            @test length(e) == 0
+            original = SDDPlab.read_study(example_1dsin_ar)
             study = _fast_study(original)
             model = SDDPlab.build(study, HiGHS.Optimizer)
             policy = SDDPlab.train(study, model)
@@ -88,9 +84,7 @@ end
         using HiGHS
         example_4ree = joinpath(@__DIR__, "..", "example", "4ree")
         @suppress begin
-            e = CompositeException()
-            original = SDDPlab.read_study(example_4ree; e = e)
-            @test length(e) == 0
+            original = SDDPlab.read_study(example_4ree)
             study = _fast_study(original)
             model = SDDPlab.build(study, HiGHS.Optimizer)
             policy = SDDPlab.train(study, model)
@@ -103,9 +97,7 @@ end
     @testset "1dtoy-pipeline-statistical-stopping" begin
         using HiGHS
         @suppress begin
-            e = CompositeException()
-            original = SDDPlab.read_study(example_dir; e = e)
-            @test length(e) == 0
+            original = SDDPlab.read_study(example_dir)
 
             convergence = Engines.Convergence(
                 1, 10, [Engines.Statistical(10, 1, 1.96), Engines.IterationLimit(10)]
@@ -144,9 +136,7 @@ end
     @testset "1dtoy-pipeline-multiple-stopping-criteria" begin
         using HiGHS
         @suppress begin
-            e = CompositeException()
-            original = SDDPlab.read_study(example_dir; e = e)
-            @test length(e) == 0
+            original = SDDPlab.read_study(example_dir)
 
             convergence = Engines.Convergence(
                 1, 20, [Engines.IterationLimit(10), Engines.LowerBoundStability(0.05, 5)]
@@ -185,9 +175,7 @@ end
     @testset "1dtoy-pipeline-explicit-insamplemc-simulation" begin
         using HiGHS
         @suppress begin
-            e = CompositeException()
-            original = SDDPlab.read_study(example_dir; e = e)
-            @test length(e) == 0
+            original = SDDPlab.read_study(example_dir)
 
             convergence = Engines.Convergence(1, 10, [Engines.IterationLimit(10)])
             policy_def = Engines.SDDPPolicyTaskDefinition(
@@ -226,9 +214,7 @@ end
     @testset "1dtoy-pipeline-strengthened-conic-duality" begin
         using HiGHS
         @suppress begin
-            e = CompositeException()
-            original = SDDPlab.read_study(example_dir; e = e)
-            @test length(e) == 0
+            original = SDDPlab.read_study(example_dir)
 
             convergence = Engines.Convergence(1, 10, [Engines.IterationLimit(10)])
             policy_def = Engines.SDDPPolicyTaskDefinition(
@@ -267,9 +253,7 @@ end
     @testset "1dtoy-pipeline-revisiting-forward-pass" begin
         using HiGHS
         @suppress begin
-            e = CompositeException()
-            original = SDDPlab.read_study(example_dir; e = e)
-            @test length(e) == 0
+            original = SDDPlab.read_study(example_dir)
 
             convergence = Engines.Convergence(1, 10, [Engines.IterationLimit(10)])
             policy_def = Engines.SDDPPolicyTaskDefinition(
@@ -308,9 +292,7 @@ end
     @testset "1dtoy-pipeline-risk-adjusted-forward-pass" begin
         using HiGHS
         @suppress begin
-            e = CompositeException()
-            original = SDDPlab.read_study(example_dir; e = e)
-            @test length(e) == 0
+            original = SDDPlab.read_study(example_dir)
 
             convergence = Engines.Convergence(1, 10, [Engines.IterationLimit(10)])
             policy_def = Engines.SDDPPolicyTaskDefinition(
@@ -349,9 +331,7 @@ end
     @testset "1dtoy-pipeline-multi-cut" begin
         using HiGHS
         @suppress begin
-            e = CompositeException()
-            original = SDDPlab.read_study(example_dir; e = e)
-            @test length(e) == 0
+            original = SDDPlab.read_study(example_dir)
 
             convergence = Engines.Convergence(1, 10, [Engines.IterationLimit(10)])
             policy_def = Engines.SDDPPolicyTaskDefinition(
@@ -394,9 +374,7 @@ end
         using HiGHS
         using SDDP: SDDP
         @suppress begin
-            e = CompositeException()
-            original = SDDPlab.read_study(example_dir; e = e)
-            @test length(e) == 0
+            original = SDDPlab.read_study(example_dir)
 
             num_iters = 50
             convergence = Engines.Convergence(
@@ -484,9 +462,7 @@ end
     @testset "1dtoy-threaded-type-wiring" begin
         using HiGHS
         @suppress begin
-            e = CompositeException()
-            original = SDDPlab.read_study(example_dir; e = e)
-            @test length(e) == 0
+            original = SDDPlab.read_study(example_dir)
 
             convergence = Engines.Convergence(1, 10, [Engines.IterationLimit(10)])
             policy_def = Engines.SDDPPolicyTaskDefinition(
@@ -521,9 +497,7 @@ end
 
     @testset "1dtoy-pipeline-solver-from-config" begin
         @suppress begin
-            e = CompositeException()
-            original = SDDPlab.read_study(example_dir; e = e)
-            @test length(e) == 0
+            original = SDDPlab.read_study(example_dir)
             @test original.engine.solver.solver_name == "HiGHS"
 
             study = _fast_study(original)
@@ -540,9 +514,7 @@ end
         using HiGHS
         using Distributed
         @suppress begin
-            e = CompositeException()
-            original = SDDPlab.read_study(example_dir; e = e)
-            @test length(e) == 0
+            original = SDDPlab.read_study(example_dir)
 
             convergence = Engines.Convergence(1, 10, [Engines.IterationLimit(10)])
             policy_def = Engines.SDDPPolicyTaskDefinition(
@@ -583,9 +555,7 @@ end
                 @info "Skipping Asynchronous integration test: no distributed workers available"
                 @test_skip true
             else
-                e = CompositeException()
-                original = SDDPlab.read_study(example_dir; e = e)
-                @test length(e) == 0
+                original = SDDPlab.read_study(example_dir)
 
                 convergence = Engines.Convergence(1, 10, [Engines.IterationLimit(10)])
                 policy_def = Engines.SDDPPolicyTaskDefinition(
@@ -706,7 +676,7 @@ end
         end
 
         @testset "nonexistent_path" begin
-            # Non-existent study path: should return 2 (runtime error from cd failing)
+            # Non-existent study path: should return 1 (read_study throws, a validation failure)
             result = withenv() do
                 empty!(ARGS)
                 push!(ARGS, "/nonexistent/path/to/study")
@@ -714,7 +684,26 @@ end
                     SDDPlab.julia_main()
                 end
             end
-            @test result in (Cint(1), Cint(2))
+            @test result == Cint(1)
+            empty!(ARGS)
+        end
+
+        @testset "invalid_study_content" begin
+            # Study missing the "engine" key: should return 1 (read_study throws)
+            study_dir = mktempdir()
+            cp(example_dir, study_dir; force = true)
+            main_path = joinpath(study_dir, "main.jsonc")
+            main = SDDPlab.Utils.read_jsonc(main_path)
+            delete!(main, "engine")
+            write(main_path, JSON.json(main))
+            result = withenv() do
+                empty!(ARGS)
+                push!(ARGS, study_dir)
+                with_logger(NullLogger()) do
+                    SDDPlab.julia_main()
+                end
+            end
+            @test result == Cint(1)
             empty!(ARGS)
         end
 

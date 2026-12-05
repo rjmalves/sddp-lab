@@ -264,8 +264,7 @@ using Logging
     end
 
     @testset "integration-1dtoy" begin
-        e = CompositeException()
-        study = SDDPlab.read_study(example_dir; e = e)
+        study = SDDPlab.read_study(example_dir)
         model = SDDPlab.build(study, HiGHS.Optimizer)
 
         mags = Utils.compute_model_magnitudes(model.policy_graph)

@@ -41,10 +41,8 @@ using Copulas: Copulas
 
         @testset "default-inflownone-when-no-modeling-key" begin
             params = _base_engine_dict()
-            e = CompositeException()
-            result = Engines.SDDPEngine(params, e)
-            @test result !== nothing
-            @test length(e) == 0
+            result = Engines.SDDPEngine(params)
+            @test result isa Engines.SDDPEngine
             @test result.inflow_non_negativity isa Engines.InflowNone
         end
 
@@ -55,10 +53,8 @@ using Copulas: Copulas
                     "kind" => "InflowNone", "params" => Dict{String,Any}()
                 ),
             )
-            e = CompositeException()
-            result = Engines.SDDPEngine(params, e)
-            @test result !== nothing
-            @test length(e) == 0
+            result = Engines.SDDPEngine(params)
+            @test result isa Engines.SDDPEngine
             @test result.inflow_non_negativity isa Engines.InflowNone
         end
 
@@ -70,10 +66,8 @@ using Copulas: Copulas
                     "params" => Dict{String,Any}("penalty_cost" => 1000.0),
                 ),
             )
-            e = CompositeException()
-            result = Engines.SDDPEngine(params, e)
-            @test result !== nothing
-            @test length(e) == 0
+            result = Engines.SDDPEngine(params)
+            @test result isa Engines.SDDPEngine
             @test result.inflow_non_negativity isa Engines.InflowPenalty
             @test result.inflow_non_negativity.penalty_cost == 1000.0
         end
@@ -85,10 +79,8 @@ using Copulas: Copulas
                     "kind" => "InflowTruncation", "params" => Dict{String,Any}()
                 ),
             )
-            e = CompositeException()
-            result = Engines.SDDPEngine(params, e)
-            @test result !== nothing
-            @test length(e) == 0
+            result = Engines.SDDPEngine(params)
+            @test result isa Engines.SDDPEngine
             @test result.inflow_non_negativity isa Engines.InflowTruncation
         end
 
@@ -100,10 +92,8 @@ using Copulas: Copulas
                     "params" => Dict{String,Any}("penalty_cost" => 500.0),
                 ),
             )
-            e = CompositeException()
-            result = Engines.SDDPEngine(params, e)
-            @test result !== nothing
-            @test length(e) == 0
+            result = Engines.SDDPEngine(params)
+            @test result isa Engines.SDDPEngine
             @test result.inflow_non_negativity isa Engines.InflowTruncationWithPenalty
             @test result.inflow_non_negativity.penalty_cost == 500.0
         end
@@ -116,10 +106,9 @@ using Copulas: Copulas
                     "params" => Dict{String,Any}("penalty_cost" => -100.0),
                 ),
             )
-            e = CompositeException()
-            result = Engines.SDDPEngine(params, e)
-            @test result === nothing
-            @test length(e) > 0
+            @test_throws r"InflowPenalty - penalty_cost \(-100\.0\) must be positive" Engines.SDDPEngine(
+                params
+            )
         end
 
         @testset "zero-penalty-cost-error" begin
@@ -130,10 +119,9 @@ using Copulas: Copulas
                     "params" => Dict{String,Any}("penalty_cost" => 0.0),
                 ),
             )
-            e = CompositeException()
-            result = Engines.SDDPEngine(params, e)
-            @test result === nothing
-            @test length(e) > 0
+            @test_throws r"InflowPenalty - penalty_cost \(0\.0\) must be positive" Engines.SDDPEngine(
+                params
+            )
         end
 
         @testset "invalid-kind-error" begin
@@ -143,10 +131,9 @@ using Copulas: Copulas
                     "kind" => "NonExistentMethod", "params" => Dict{String,Any}()
                 ),
             )
-            e = CompositeException()
-            result = Engines.SDDPEngine(params, e)
-            @test result === nothing
-            @test length(e) > 0
+            @test_throws r"inflow_non_negativity - Kind \(NonExistentMethod\) not recognized" Engines.SDDPEngine(
+                params
+            )
         end
     end
 
@@ -216,10 +203,8 @@ using Copulas: Copulas
     # E2E backward compatibility: 1dtoy with InflowNone (Naive process)
     # =======================================================================
     @testset "e2e-1dtoy-inflownone-backward-compat" begin
-        e = CompositeException()
         @suppress begin
-            original = SDDPlab.read_study(example_dir; e = e)
-            @test length(e) == 0
+            original = SDDPlab.read_study(example_dir)
 
             convergence = Engines.Convergence(1, 5, [Engines.IterationLimit(5)])
             policy_def = Engines.SDDPPolicyTaskDefinition(
@@ -267,10 +252,8 @@ using Copulas: Copulas
     # Naive process with non-None method: warning + fallback
     # =======================================================================
     @testset "naive-process-penalty-warning" begin
-        e = CompositeException()
         @suppress begin
-            original = SDDPlab.read_study(example_dir; e = e)
-            @test length(e) == 0
+            original = SDDPlab.read_study(example_dir)
 
             convergence = Engines.Convergence(1, 3, [Engines.IterationLimit(3)])
             policy_def = Engines.SDDPPolicyTaskDefinition(
@@ -313,10 +296,8 @@ using Copulas: Copulas
     # E2E with InflowTruncation: SAA noise values >= 0
     # =======================================================================
     @testset "e2e-1dtoy-inflowtruncation" begin
-        e = CompositeException()
         @suppress begin
-            original = SDDPlab.read_study(example_dir; e = e)
-            @test length(e) == 0
+            original = SDDPlab.read_study(example_dir)
 
             convergence = Engines.Convergence(1, 5, [Engines.IterationLimit(5)])
             policy_def = Engines.SDDPPolicyTaskDefinition(

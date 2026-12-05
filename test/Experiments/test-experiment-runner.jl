@@ -117,7 +117,7 @@ end
             }
             """
             path = _write_experiment_jsonc(tmpdir, content)
-            @test_throws CompositeException read_experiment_config(path)
+            @test_throws r"missing required key \"base_study\"" read_experiment_config(path)
         end
 
         @testset "missing configurations throws" begin
@@ -127,7 +127,9 @@ end
             }
             """
             path = _write_experiment_jsonc(tmpdir, content)
-            @test_throws CompositeException read_experiment_config(path)
+            @test_throws r"missing required key \"configurations\"" read_experiment_config(
+                path
+            )
         end
 
         @testset "base_study not a directory throws" begin
@@ -138,7 +140,7 @@ end
             }
             """
             path = _write_experiment_jsonc(tmpdir, content)
-            @test_throws CompositeException read_experiment_config(path)
+            @test_throws r"base_study directory not found" read_experiment_config(path)
         end
 
         @testset "invalid config name with slash throws" begin
@@ -151,7 +153,9 @@ end
             }
             """
             path = _write_experiment_jsonc(tmpdir, content)
-            @test_throws CompositeException read_experiment_config(path)
+            @test_throws r"Invalid configuration name \"bad/name\"" read_experiment_config(
+                path
+            )
         end
 
         @testset "invalid config name with space throws" begin
@@ -164,7 +168,9 @@ end
             }
             """
             path = _write_experiment_jsonc(tmpdir, content)
-            @test_throws CompositeException read_experiment_config(path)
+            @test_throws r"Invalid configuration name \"bad name\"" read_experiment_config(
+                path
+            )
         end
 
         @testset "overwrite flag defaults to false" begin
@@ -208,6 +214,7 @@ end
     example_escaped = replace(example, "\\" => "/")
 
     @testset "two successful configs produce output directories and summary CSV" begin
+        before = pwd()
         mktempdir() do tmpdir
             content = """
             {
@@ -260,10 +267,11 @@ end
             results = run_experiment(exp_path)
 
             @test length(results) == 2
+            @test pwd() == before
 
             for r in results
                 @test r.success
-                @test r.error_message === nothing
+                @test isnothing(r.error_message)
                 @test isdir(r.output_path)
                 @test r.train_elapsed_seconds >= 0.0
                 @test r.simulate_elapsed_seconds >= 0.0
@@ -287,6 +295,7 @@ end
     end
 
     @testset "one valid + one invalid config: valid succeeds, invalid fails, summary correct" begin
+        before = pwd()
         mktempdir() do tmpdir
             content = """
             {
@@ -330,6 +339,7 @@ end
             """
             exp_path = _write_experiment_jsonc(tmpdir, content)
             results = run_experiment(exp_path)
+            @test pwd() == before
 
             @test length(results) == 2
 
@@ -340,12 +350,13 @@ end
             @test bad !== nothing
 
             @test results[good].success == true
-            @test results[good].error_message === nothing
+            @test isnothing(results[good].error_message)
             @test isdir(results[good].output_path)
 
             @test results[bad].success == false
             @test results[bad].error_message isa String
             @test !isempty(results[bad].error_message)
+            @test startswith(results[bad].error_message, "Study construction failed:")
 
             summary_path = joinpath(tmpdir, "results", "experiment_summary.csv")
             @test isfile(summary_path)
@@ -356,6 +367,32 @@ end
             by_name = Dict(row.config_name => row.success for row in import_csv)
             @test by_name["good_config"] == true
             @test by_name["bad_config"] == false
+        end
+    end
+
+    @testset "malformed base main.jsonc yields a read-phase error result" begin
+        before = pwd()
+        mktempdir() do tmpdir
+            base = joinpath(tmpdir, "base_study")
+            mkpath(base)
+            write(joinpath(base, "main.jsonc"), "{ \"engine\": ")
+
+            content = """
+            {
+                "base_study": "$(replace(base, "\\" => "/"))",
+                "output_dir": "$(replace(joinpath(tmpdir, "results"), "\\" => "/"))",
+                "overwrite": true,
+                "configurations": { "cfg_malformed": {} }
+            }
+            """
+            exp_path = _write_experiment_jsonc(tmpdir, content)
+            results = run_experiment(exp_path)
+            @test pwd() == before
+
+            @test length(results) == 1
+            r = results[1]
+            @test r.success == false
+            @test startswith(r.error_message, "Failed to read main.jsonc:")
         end
     end
 
@@ -378,7 +415,7 @@ end
             }
             """
             exp_path = _write_experiment_jsonc(tmpdir, content)
-            @test_throws Exception run_experiment(exp_path)
+            @test_throws r"Output directory .* is not empty" run_experiment(exp_path)
         end
     end
 

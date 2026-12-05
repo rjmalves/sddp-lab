@@ -194,34 +194,15 @@ end
         num_blocks = 3
         system = _make_system(; num_buses = num_buses, num_thermals = 2, num_hydros = 2)
 
-        # Build a minimal ScenariosData-like load with no blocks
-        load_values = Scenarios.DeterministicLoadValue[]
-        for bus_id in 1:num_buses
-            push!(load_values, Scenarios.DeterministicLoadValue(bus_id, 2, 75.0))
-        end
-        load = Scenarios.DeterministicLoad(load_values)
-        bc = Scenarios.default_block_config()
-
-        # Build mock ScenariosData -- we only need load and block_config for __add_load_balance!
-        # Since __add_load_balance! calls get_load(bus_id, node, k, scenarios),
-        # we need a real ScenariosData. Build one through the full pipeline via the 1dtoy example.
-        # Instead, test the constraint dimensions via a full SDDP model build.
-
         model = SDDP.LinearPolicyGraph(;
             stages = 1, lower_bound = 0.0, optimizer = HiGHS.Optimizer
         ) do sp, t
             Engines.add_system_elements!(sp, system, num_blocks)
 
-            # Manually add load balance constraints for dimension checking
+            # Manually add load balance constraints for dimension checking:
             # LOAD_BALANCE[n, k] for n in 1:num_buses, k in 1:num_blocks
             hydro_bus_map = Dict{Int,Vector{Int}}(1 => [1], 2 => [2])
             thermal_bus_map = Dict{Int,Vector{Int}}(1 => [1], 2 => [2])
-            line_target_map = Dict{Int,Vector{Int}}()
-            line_source_map = Dict{Int,Vector{Int}}()
-
-            # Create a simple ScenariosData for the load balance
-            # We need the get_load function which requires ScenariosData.
-            # Use a minimal approach: create load-balance constraints manually
             sp[Lab.LOAD_BALANCE] = JuMP.@constraint(
                 sp,
                 [n = 1:num_buses, k = 1:num_blocks],
@@ -466,9 +447,7 @@ end
     # 9. Backward compatibility: 1dtoy with no blocks -> identical behavior
     # ---------------------------------------------------------------------------------
     @testset "e2e-backward-compat-1dtoy" begin
-        e = CompositeException()
-        study = SDDPlab.read_study(example_dir; e = e)
-        @test length(e) == 0
+        study = SDDPlab.read_study(example_dir)
 
         # Verify that the loaded study has default block config (no blocks) for all stages
         scenarios = Lab.get_input_module(
@@ -492,9 +471,7 @@ end
     # ---------------------------------------------------------------------------------
     @testset "e2e-parallel-blocks-build-train" begin
         # Load the 1dtoy study and modify to add blocks
-        e = CompositeException()
-        original = SDDPlab.read_study(example_dir; e = e)
-        @test length(e) == 0
+        original = SDDPlab.read_study(example_dir)
 
         # Create a BlockConfig with 3 parallel blocks
         block_config = Scenarios.BlockConfig(
@@ -578,9 +555,7 @@ end
 
     @testset "e2e-chronological-blocks-build-train" begin
         # Load the 1dtoy study and modify to add chronological blocks
-        e = CompositeException()
-        original = SDDPlab.read_study(example_dir; e = e)
-        @test length(e) == 0
+        original = SDDPlab.read_study(example_dir)
 
         # Create a BlockConfig with 2 chronological blocks
         block_config = Scenarios.BlockConfig(
@@ -806,9 +781,7 @@ end
 
     @testset "e2e-save-simulation-output-schema-no-blocks" begin
         # Full pipeline e2e: 1dtoy (no blocks) -> save -> read back -> check schema
-        e = CompositeException()
-        study = SDDPlab.read_study(example_dir; e = e)
-        @test length(e) == 0
+        study = SDDPlab.read_study(example_dir)
 
         @suppress begin
             model = SDDPlab.build(study, HiGHS.Optimizer)
@@ -843,9 +816,7 @@ end
 
     @testset "e2e-save-simulation-output-schema-with-blocks" begin
         # Full pipeline e2e: 1dtoy with 2 parallel blocks -> save -> read back -> check schema
-        e = CompositeException()
-        original = SDDPlab.read_study(example_dir; e = e)
-        @test length(e) == 0
+        original = SDDPlab.read_study(example_dir)
 
         block_config = Scenarios.BlockConfig(
             :parallel, [Scenarios.Block("peak", 248.0), Scenarios.Block("offpeak", 496.0)]

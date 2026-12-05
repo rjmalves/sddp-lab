@@ -4,7 +4,9 @@
 PackageCompiler entry point. Parses ARGS and runs the SDDP pipeline.
 
 Returns `0` on success, `1` on validation failure or missing required arguments,
-and `2` on any runtime error. Never throws -- all errors are caught and logged.
+and `2` on any runtime error. Any exception raised while reading the study
+(including a missing directory) counts as a validation failure. Never throws --
+all errors are caught and logged.
 
 # Usage
 
@@ -115,13 +117,16 @@ function julia_main()::Cint
     run_train = !simulate_only
     run_simulate = !policy_only
 
-    try
-        study = read_study(study_path)
-        if isnothing(study)
-            @error "Study validation failed for path: $(study_path)"
-            return Cint(1)
-        end
+    study = try
+        read_study(study_path)
+    catch e
+        @error "Study validation failed for path: $(study_path)" exception = (
+            e, catch_backtrace()
+        )
+        return Cint(1)
+    end
 
+    try
         model = build(study)
 
         if run_train

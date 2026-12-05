@@ -49,15 +49,13 @@ function run_experiment(config_path::String)::Vector{ExperimentResult}
 end
 
 function _prepare_output_dir(output_dir::String, overwrite::Bool)
-    if isdir(output_dir)
-        if !overwrite && !isempty(readdir(output_dir))
-            error(
-                "Output directory \"$output_dir\" is not empty. " *
-                "Set \"overwrite\": true in experiment.jsonc to allow overwriting.",
-            )
-        end
-    else
+    if !isdir(output_dir)
         mkpath(output_dir)
+    elseif !overwrite && !isempty(readdir(output_dir))
+        error(
+            "Output directory \"$output_dir\" is not empty. " *
+            "Set \"overwrite\": true in experiment.jsonc to allow overwriting.",
+        )
     end
 end
 
@@ -68,81 +66,44 @@ function _run_single_config(
     output_dir::String,
 )::ExperimentResult
     config_output = abspath(joinpath(output_dir, config_name))
+    fail(msg) = ExperimentResult(config_name, config_output, 0.0, 0.0, false, msg)
+
+    base_dict = try
+        read_jsonc(joinpath(base_study_path, "main.jsonc"))
+    catch ex
+        return fail("Failed to read main.jsonc: $(sprint(showerror, ex))")
+    end
+
+    working_dict = deepcopy(base_dict)
+
+    engine_section = get(working_dict, "engine", nothing)
+    if !(engine_section isa Dict)
+        return fail("Base study \"engine\" key is missing or not a Dict")
+    end
+
+    engine_params = get(engine_section, "params", nothing)
+    if !(engine_params isa Dict)
+        return fail("Base study \"engine.params\" key is missing or not a Dict")
+    end
+
+    merged_params = deep_merge(
+        convert(Dict{String,Any}, engine_params), convert(Dict{String,Any}, overrides)
+    )
+    working_dict["engine"]["params"] = merged_params
+
+    # Snapshot merged params before Study construction (which may mutate working_dict)
+    metadata_config = deepcopy(merged_params)
+
+    # InputsData reads files relative to base_study_path; use invokelatest for current world age
+    study = try
+        cd(() -> Base.invokelatest(Study, working_dict), base_study_path)
+    catch ex
+        return fail("Study construction failed: $(sprint(showerror, ex))")
+    end
 
     train_elapsed = 0.0
     simulate_elapsed = 0.0
-
-    original_pwd = pwd()
     try
-        cd(base_study_path)
-        e = CompositeException()
-        base_dict = read_jsonc("main.jsonc", e)
-        cd(original_pwd)
-
-        if base_dict === nothing
-            msgs = join([ex.msg for ex in e], "; ")
-            return ExperimentResult(
-                config_name,
-                config_output,
-                0.0,
-                0.0,
-                false,
-                "Failed to read main.jsonc: $msgs",
-            )
-        end
-
-        working_dict = deepcopy(base_dict)
-
-        engine_section = get(working_dict, "engine", nothing)
-        if !(engine_section isa Dict)
-            return ExperimentResult(
-                config_name,
-                config_output,
-                0.0,
-                0.0,
-                false,
-                "Base study \"engine\" key is missing or not a Dict",
-            )
-        end
-
-        engine_params = get(engine_section, "params", nothing)
-        if !(engine_params isa Dict)
-            return ExperimentResult(
-                config_name,
-                config_output,
-                0.0,
-                0.0,
-                false,
-                "Base study \"engine.params\" key is missing or not a Dict",
-            )
-        end
-
-        merged_params = deep_merge(
-            convert(Dict{String,Any}, engine_params), convert(Dict{String,Any}, overrides)
-        )
-        working_dict["engine"]["params"] = merged_params
-
-        # Snapshot merged params before Study construction (which may mutate working_dict)
-        metadata_config = deepcopy(merged_params)
-
-        # InputsData reads files relative to base_study_path; use invokelatest for current world age
-        e2 = CompositeException()
-        cd(base_study_path)
-        study = Base.invokelatest(Study, working_dict, e2)
-        cd(original_pwd)
-
-        if study === nothing
-            msgs = join([string(ex) for ex in e2], "; ")
-            return ExperimentResult(
-                config_name,
-                config_output,
-                0.0,
-                0.0,
-                false,
-                "Study construction failed: $msgs",
-            )
-        end
-
         # Use invokelatest so solver constructors (e.g. HiGHS.Optimizer) resolve at current world age
         model = Base.invokelatest(build, study)
 
@@ -174,12 +135,14 @@ function _run_single_config(
         return ExperimentResult(
             config_name, config_output, train_elapsed, simulate_elapsed, true, nothing
         )
-
     catch ex
-        cd(original_pwd)  # always restore
-        msg = sprint(showerror, ex)
         return ExperimentResult(
-            config_name, config_output, train_elapsed, simulate_elapsed, false, msg
+            config_name,
+            config_output,
+            train_elapsed,
+            simulate_elapsed,
+            false,
+            sprint(showerror, ex),
         )
     end
 end

@@ -10,41 +10,34 @@ using Test
 using DataFrames: DataFrames
 using CSV: CSV
 
-# =====================================================================================
-# Helper: build a minimal SystemData for unit tests
-# =====================================================================================
-
-function _pstb_make_buses(n::Int; deficit_cost::Float64 = 50.0)
-    buses = [System.Bus(i, "bus$i", deficit_cost) for i in 1:n]
-    return System.Buses(buses)
-end
-
-function _pstb_make_system(; num_buses::Int = 1, num_thermals::Int = 2, num_hydros::Int = 1)
-    buses = _pstb_make_buses(num_buses)
-    thermals = System.Thermals([
-        System.Thermal(
-            i, "thermal$i", buses.entities[min(i, num_buses)].id, 0.0, 100.0, 5.0 * i
-        ) for i in 1:num_thermals
-    ])
-    hydro_entities = [
-        System.Hydro(
-            i,
-            0,
-            "hydro$i",
-            buses.entities[min(i, num_buses)].id,
-            1.0,
-            50.0,
-            0.0,
-            100.0,
-            0.0,
-            60.0,
-            0.01,
-        ) for i in 1:num_hydros
-    ]
-    g = Graphs.DiGraph(num_hydros)
-    hydros = System.Hydros(hydro_entities, g)
-    lines = System.Lines(System.Line[])
-    return System.SystemData(buses, lines, hydros, thermals)
+# Four-stage block configs for the 1dtoy example (stage durations: 744h, 696h, 744h, 720h):
+# stage 1 = 3 parallel, stage 2 = 2 parallel, stage 3 = 2 chronological, stage 4 = 3 chronological.
+function _pstb_stage_block_configs()
+    return Dict{Int,Scenarios.BlockConfig}(
+        1 => Scenarios.BlockConfig(
+            :parallel,
+            [
+                Scenarios.Block("peak", 248.0),
+                Scenarios.Block("shoulder", 248.0),
+                Scenarios.Block("offpeak", 248.0),
+            ],
+        ),
+        2 => Scenarios.BlockConfig(
+            :parallel, [Scenarios.Block("day", 348.0), Scenarios.Block("night", 348.0)]
+        ),
+        3 => Scenarios.BlockConfig(
+            :chronological,
+            [Scenarios.Block("first", 372.0), Scenarios.Block("second", 372.0)],
+        ),
+        4 => Scenarios.BlockConfig(
+            :chronological,
+            [
+                Scenarios.Block("morning", 240.0),
+                Scenarios.Block("afternoon", 240.0),
+                Scenarios.Block("evening", 240.0),
+            ],
+        ),
+    )
 end
 
 # Build a minimal ScenariosData from the 1dtoy example, then replace block_configs
@@ -106,9 +99,7 @@ end
     # 1. ScenariosData construction with per-stage block configs (different K per stage)
     # ---------------------------------------------------------------------------------
     @testset "construct-scenarios-with-different-k-per-stage" begin
-        e = CompositeException()
-        original = SDDPlab.read_study(example_dir; e = e)
-        @test length(e) == 0
+        original = SDDPlab.read_study(example_dir)
 
         old_scenarios = Lab.get_input_module(
             Inputs.get_files(original.inputs), Scenarios.ScenariosData
@@ -116,34 +107,7 @@ end
         num_stages = Scenarios.get_number_of_stages(Scenarios.get_graph(old_scenarios))
         @test num_stages == 4
 
-        # Stage 1: 3 parallel blocks, Stage 2: 2 parallel blocks,
-        # Stage 3: 2 chronological blocks, Stage 4: 3 chronological blocks
-        block_configs = Dict{Int,Scenarios.BlockConfig}(
-            1 => Scenarios.BlockConfig(
-                :parallel,
-                [
-                    Scenarios.Block("peak", 248.0),
-                    Scenarios.Block("shoulder", 248.0),
-                    Scenarios.Block("offpeak", 248.0),
-                ],
-            ),
-            2 => Scenarios.BlockConfig(
-                :parallel,
-                [Scenarios.Block("day", 348.0), Scenarios.Block("night", 348.0)],
-            ),
-            3 => Scenarios.BlockConfig(
-                :chronological,
-                [Scenarios.Block("first", 372.0), Scenarios.Block("second", 372.0)],
-            ),
-            4 => Scenarios.BlockConfig(
-                :chronological,
-                [
-                    Scenarios.Block("morning", 240.0),
-                    Scenarios.Block("afternoon", 240.0),
-                    Scenarios.Block("evening", 240.0),
-                ],
-            ),
-        )
+        block_configs = _pstb_stage_block_configs()
 
         new_scenarios = _pstb_make_scenarios(old_scenarios, block_configs)
 
@@ -273,10 +237,8 @@ end
             ),
         )
 
-        e = CompositeException()
-        sd = Scenarios.ScenariosData(base_d, e)
-        @test length(e) == 0
-        @test sd !== nothing
+        sd = Scenarios.ScenariosData(base_d)
+        @test sd isa Scenarios.ScenariosData
 
         bc1 = Scenarios.get_block_config(sd, 1)
         @test bc1.mode == :parallel
@@ -292,7 +254,7 @@ end
     # 3. Error: both "blocks" and "stage_blocks" keys are mutually exclusive
     # ---------------------------------------------------------------------------------
     @testset "both-blocks-and-stage-blocks-is-error" begin
-        # Build a parsed Graph so __build_block_config! can access d["graph"]
+        # Build a parsed Graph to pass to __build_block_configs
         graph_dict = Dict{String,Any}(
             "nodes" => [
                 Dict{String,Any}(
@@ -304,11 +266,9 @@ end
             ],
             "edges" => [],
         )
-        e_graph = CompositeException()
-        parsed_graph = Scenarios.Graph(graph_dict, e_graph)
+        parsed_graph = Scenarios.Graph(graph_dict)
 
         d = Dict{String,Any}(
-            "graph" => parsed_graph,
             "blocks" => Dict{String,Any}(
                 "mode" => "parallel",
                 "definitions" =>
@@ -324,15 +284,15 @@ end
             ),
         )
 
-        e = CompositeException()
-        Scenarios.__build_block_config!(d, e)
-        @test length(e) >= 1
+        @test_throws r"scenarios - Cannot specify both 'blocks' and 'stage_blocks'" Scenarios.__build_block_configs(
+            d, parsed_graph
+        )
     end
 
     # ---------------------------------------------------------------------------------
-    # 4. Error accumulation: stage_blocks with invalid entries
+    # 4. Error: each invalid stage_blocks entry is rejected on its own (first error throws)
     # ---------------------------------------------------------------------------------
-    @testset "stage-blocks-invalid-entry-accumulates-errors" begin
+    @testset "stage-blocks-invalid-entry-throws" begin
         graph_dict = Dict{String,Any}(
             "nodes" => [
                 Dict{String,Any}(
@@ -370,15 +330,10 @@ end
             ],
         )
 
-        # Build the graph directly using the Graph constructor so __build_block_config!
-        # can access d["graph"] as a parsed Graph struct.
-        e_graph = CompositeException()
-        parsed_graph = Scenarios.Graph(graph_dict, e_graph)
-        @test length(e_graph) == 0
-        @test parsed_graph !== nothing
+        parsed_graph = Scenarios.Graph(graph_dict)
+        @test parsed_graph isa Scenarios.Graph
 
-        d = Dict{String,Any}(
-            "graph" => parsed_graph,
+        d_bad_key = Dict{String,Any}(
             "stage_blocks" => Dict{String,Any}(
                 "not_an_int" => Dict{String,Any}(
                     "mode" => "parallel",
@@ -386,7 +341,21 @@ end
                         Dict{String,Any}("name" => "b1", "duration_hours" => 720.0),
                     ],
                 ),
-                "2" => "not_a_dict",
+            ),
+        )
+        @test_throws r"scenarios - 'stage_blocks' key 'not_an_int' is not a valid integer stage index" Scenarios.__build_block_configs(
+            d_bad_key, parsed_graph
+        )
+
+        d_bad_entry = Dict{String,Any}(
+            "stage_blocks" => Dict{String,Any}("2" => "not_a_dict")
+        )
+        @test_throws r"scenarios - 'stage_blocks' entry for stage 2 must be a Dict, got String" Scenarios.__build_block_configs(
+            d_bad_entry, parsed_graph
+        )
+
+        d_bad_mode = Dict{String,Any}(
+            "stage_blocks" => Dict{String,Any}(
                 "3" => Dict{String,Any}(
                     "mode" => "invalid_mode",
                     "definitions" => [
@@ -395,11 +364,9 @@ end
                 ),
             ),
         )
-
-        e = CompositeException()
-        Scenarios.__build_block_config!(d, e)
-        # Three invalid entries should produce at least 3 errors
-        @test length(e) >= 3
+        @test_throws r"Blocks config - 'mode' must be 'parallel' or 'chronological'" Scenarios.__build_block_configs(
+            d_bad_mode, parsed_graph
+        )
     end
 
     # ---------------------------------------------------------------------------------
@@ -431,12 +398,10 @@ end
                 ),
             ],
         )
-        e_graph = CompositeException()
-        parsed_graph = Scenarios.Graph(graph_dict, e_graph)
-        @test parsed_graph !== nothing
+        parsed_graph = Scenarios.Graph(graph_dict)
+        @test parsed_graph isa Scenarios.Graph
 
         d = Dict{String,Any}(
-            "graph" => parsed_graph,
             "blocks" => Dict{String,Any}(
                 "mode" => "parallel",
                 "definitions" => [
@@ -446,14 +411,12 @@ end
             ),
         )
 
-        e = CompositeException()
-        # @warn should fire during __build_block_config! -- parsing succeeds
-        result = @test_logs (:warn, r"deprecated"i) Scenarios.__build_block_config!(d, e)
-        @test result == true
-        @test length(e) == 0
+        # @warn should fire during __build_block_configs -- parsing succeeds
+        block_configs = @test_logs (:warn, r"deprecated"i) Scenarios.__build_block_configs(
+            d, parsed_graph
+        )
 
         # Legacy format spreads the single config across all stages
-        block_configs = d["block_configs"]
         @test block_configs isa Dict{Int,Scenarios.BlockConfig}
         @test all(Scenarios.num_blocks(bc) == 2 for (_, bc) in block_configs)
     end
@@ -462,41 +425,14 @@ end
     # 6. Build model with per-stage blocks: verify variable dimensions per stage
     # ---------------------------------------------------------------------------------
     @testset "build-model-different-k-per-stage" begin
-        e = CompositeException()
-        original = SDDPlab.read_study(example_dir; e = e)
-        @test length(e) == 0
+        original = SDDPlab.read_study(example_dir)
 
         old_files = Inputs.get_files(original.inputs)
         old_scenarios = Lab.get_input_module(old_files, Scenarios.ScenariosData)
 
         # Stage 1: 3 parallel blocks (744h), Stage 2: 2 parallel blocks (696h),
         # Stage 3: 2 chronological blocks (744h), Stage 4: 3 chronological blocks (720h)
-        block_configs = Dict{Int,Scenarios.BlockConfig}(
-            1 => Scenarios.BlockConfig(
-                :parallel,
-                [
-                    Scenarios.Block("peak", 248.0),
-                    Scenarios.Block("shoulder", 248.0),
-                    Scenarios.Block("offpeak", 248.0),
-                ],
-            ),
-            2 => Scenarios.BlockConfig(
-                :parallel,
-                [Scenarios.Block("day", 348.0), Scenarios.Block("night", 348.0)],
-            ),
-            3 => Scenarios.BlockConfig(
-                :chronological,
-                [Scenarios.Block("first", 372.0), Scenarios.Block("second", 372.0)],
-            ),
-            4 => Scenarios.BlockConfig(
-                :chronological,
-                [
-                    Scenarios.Block("morning", 240.0),
-                    Scenarios.Block("afternoon", 240.0),
-                    Scenarios.Block("evening", 240.0),
-                ],
-            ),
-        )
+        block_configs = _pstb_stage_block_configs()
 
         new_scenarios = _pstb_make_scenarios(old_scenarios, block_configs)
         new_files = Lab.InputModule[
@@ -548,39 +484,12 @@ end
     # 7. Build + train + simulate with per-stage blocks (3 iterations)
     # ---------------------------------------------------------------------------------
     @testset "e2e-per-stage-blocks-build-train-simulate" begin
-        e = CompositeException()
-        original = SDDPlab.read_study(example_dir; e = e)
-        @test length(e) == 0
+        original = SDDPlab.read_study(example_dir)
 
         old_files = Inputs.get_files(original.inputs)
         old_scenarios = Lab.get_input_module(old_files, Scenarios.ScenariosData)
 
-        block_configs = Dict{Int,Scenarios.BlockConfig}(
-            1 => Scenarios.BlockConfig(
-                :parallel,
-                [
-                    Scenarios.Block("peak", 248.0),
-                    Scenarios.Block("shoulder", 248.0),
-                    Scenarios.Block("offpeak", 248.0),
-                ],
-            ),
-            2 => Scenarios.BlockConfig(
-                :parallel,
-                [Scenarios.Block("day", 348.0), Scenarios.Block("night", 348.0)],
-            ),
-            3 => Scenarios.BlockConfig(
-                :chronological,
-                [Scenarios.Block("first", 372.0), Scenarios.Block("second", 372.0)],
-            ),
-            4 => Scenarios.BlockConfig(
-                :chronological,
-                [
-                    Scenarios.Block("morning", 240.0),
-                    Scenarios.Block("afternoon", 240.0),
-                    Scenarios.Block("evening", 240.0),
-                ],
-            ),
-        )
+        block_configs = _pstb_stage_block_configs()
 
         new_scenarios = _pstb_make_scenarios(old_scenarios, block_configs)
         new_files = Lab.InputModule[
@@ -606,41 +515,14 @@ end
     # 8. Save simulation, read back, verify block_index and block_duration_hours columns
     # ---------------------------------------------------------------------------------
     @testset "e2e-per-stage-blocks-output-schema" begin
-        e = CompositeException()
-        original = SDDPlab.read_study(example_dir; e = e)
-        @test length(e) == 0
+        original = SDDPlab.read_study(example_dir)
 
         old_files = Inputs.get_files(original.inputs)
         old_scenarios = Lab.get_input_module(old_files, Scenarios.ScenariosData)
 
         # Stage 1: 3 parallel blocks (744h), Stage 2: 2 parallel (696h),
         # Stage 3: 2 chronological (744h), Stage 4: 3 chronological (720h)
-        block_configs = Dict{Int,Scenarios.BlockConfig}(
-            1 => Scenarios.BlockConfig(
-                :parallel,
-                [
-                    Scenarios.Block("peak", 248.0),
-                    Scenarios.Block("shoulder", 248.0),
-                    Scenarios.Block("offpeak", 248.0),
-                ],
-            ),
-            2 => Scenarios.BlockConfig(
-                :parallel,
-                [Scenarios.Block("day", 348.0), Scenarios.Block("night", 348.0)],
-            ),
-            3 => Scenarios.BlockConfig(
-                :chronological,
-                [Scenarios.Block("first", 372.0), Scenarios.Block("second", 372.0)],
-            ),
-            4 => Scenarios.BlockConfig(
-                :chronological,
-                [
-                    Scenarios.Block("morning", 240.0),
-                    Scenarios.Block("afternoon", 240.0),
-                    Scenarios.Block("evening", 240.0),
-                ],
-            ),
-        )
+        block_configs = _pstb_stage_block_configs()
 
         new_scenarios = _pstb_make_scenarios(old_scenarios, block_configs)
         new_files = Lab.InputModule[
@@ -736,10 +618,8 @@ end
         pstb_example_dir = joinpath(@__DIR__, "..", "example", "1dtoy_per_stage_blocks")
         @test isdir(pstb_example_dir)
 
-        e = CompositeException()
-        study = SDDPlab.read_study(pstb_example_dir; e = e)
-        @test length(e) == 0
-        @test study !== nothing
+        study = SDDPlab.read_study(pstb_example_dir)
+        @test study isa SDDPlab.Study
 
         # Verify per-stage block configs are loaded correctly
         scenarios = Lab.get_input_module(
@@ -762,7 +642,6 @@ end
         @test Scenarios.num_blocks(bc4) == 3
 
         # Patch engine to use HiGHS + 3 iterations for fast test
-        old_files = Inputs.get_files(study.inputs)
         engine = _pstb_make_engine(study.engine)
         fast_study = SDDPlab.Study(study.inputs, engine)
 
@@ -905,13 +784,8 @@ end
             ),
         )
 
-        e = CompositeException()
-        sd = Scenarios.ScenariosData(base_d, e)
-        @test sd === nothing
-        @test length(e) >= 1
         # Error message should mention the stage and duration mismatch
-        error_msgs = [string(err) for err in e.exceptions]
-        @test any(contains(msg, "Stage 1") for msg in error_msgs)
+        @test_throws r"Stage 1: block durations sum to" Scenarios.ScenariosData(base_d)
     end
 
     # ---------------------------------------------------------------------------------

@@ -7,11 +7,9 @@ using Logging: with_logger, NullLogger
 # Helper to build a minimal study silently
 function _build_study(example_case::String)
     example_dir = joinpath(@__DIR__, "..", "..", "..", "example", example_case)
-    e = CompositeException()
-    study = with_logger(NullLogger()) do
-        SDDPlab.read_study(example_dir; e = e)
+    return with_logger(NullLogger()) do
+        SDDPlab.read_study(example_dir)
     end
-    return study, e
 end
 
 @testset "build-optimizations" begin
@@ -92,8 +90,7 @@ end
     end
 
     @testset "precomputed-load-balance-equivalence-1dtoy" begin
-        study, e = _build_study("1dtoy")
-        @test length(e) == 0
+        study = _build_study("1dtoy")
         model = with_logger(NullLogger()) do
             SDDPlab.build(study, HiGHS.Optimizer)
         end
@@ -107,8 +104,7 @@ end
     end
 
     @testset "precomputed-load-balance-equivalence-4ree" begin
-        study, e = _build_study("4ree")
-        @test length(e) == 0
+        study = _build_study("4ree")
         model = with_logger(NullLogger()) do
             SDDPlab.build(study, HiGHS.Optimizer)
         end
@@ -130,6 +126,6 @@ end
                 rethrow()
             end
         end
-        @test policy !== nothing broken = (policy === nothing)
+        @test !isnothing(policy) broken = isnothing(policy)
     end
 end

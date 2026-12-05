@@ -31,12 +31,22 @@ using Test
         return Dict{String,Any}("policy" => policy_dict, "simulation" => simulation_dict)
     end
 
+    function _engine_with_debug(original, debug_cfg)
+        return Engines.SDDPEngine(
+            original.engine.policy,
+            original.engine.simulation,
+            original.engine.diagnostics,
+            original.engine.solver,
+            original.engine.inflow_non_negativity,
+            original.engine.validation,
+            debug_cfg,
+        )
+    end
+
     @testset "debug-config-defaults-no-key" begin
         params = _base_engine_dict()
-        e = CompositeException()
-        result = Engines.SDDPEngine(params, e)
-        @test result !== nothing
-        @test length(e) == 0
+        result = Engines.SDDPEngine(params)
+        @test result isa Engines.SDDPEngine
         @test result.debug isa Engines.DebugConfig
         @test result.debug.write_subproblems == false
         @test result.debug.subproblem_nodes == Any[]
@@ -54,10 +64,8 @@ using Test
             "deterministic_equivalent" => true,
             "det_equiv_time_limit" => 120.0,
         )
-        e = CompositeException()
-        result = Engines.SDDPEngine(params, e)
-        @test result !== nothing
-        @test length(e) == 0
+        result = Engines.SDDPEngine(params)
+        @test result isa Engines.SDDPEngine
         @test result.debug.write_subproblems == true
         @test result.debug.subproblem_nodes == Any[1, 2]
         @test result.debug.subproblem_format == "lp"
@@ -68,10 +76,8 @@ using Test
     @testset "debug-config-partial-fields" begin
         params = _base_engine_dict()
         params["debug"] = Dict{String,Any}("write_subproblems" => true)
-        e = CompositeException()
-        result = Engines.SDDPEngine(params, e)
-        @test result !== nothing
-        @test length(e) == 0
+        result = Engines.SDDPEngine(params)
+        @test result isa Engines.SDDPEngine
         @test result.debug.write_subproblems == true
         @test result.debug.subproblem_format == "mof"
         @test result.debug.deterministic_equivalent == false
@@ -81,38 +87,33 @@ using Test
     @testset "debug-config-invalid-format" begin
         params = _base_engine_dict()
         params["debug"] = Dict{String,Any}("subproblem_format" => "csv")
-        e = CompositeException()
-        result = Engines.SDDPEngine(params, e)
-        @test result === nothing
-        @test length(e) > 0
+        @test_throws r"DebugConfig - subproblem_format \(csv\) must be one of" Engines.SDDPEngine(
+            params
+        )
     end
 
     @testset "debug-config-negative-time-limit" begin
         params = _base_engine_dict()
         params["debug"] = Dict{String,Any}("det_equiv_time_limit" => -10.0)
-        e = CompositeException()
-        result = Engines.SDDPEngine(params, e)
-        @test result === nothing
-        @test length(e) > 0
+        @test_throws r"DebugConfig - det_equiv_time_limit \(-10\.0\) must be positive" Engines.SDDPEngine(
+            params
+        )
     end
 
     @testset "debug-config-mps-format" begin
         params = _base_engine_dict()
         params["debug"] = Dict{String,Any}("subproblem_format" => "mps")
-        e = CompositeException()
-        result = Engines.SDDPEngine(params, e)
-        @test result !== nothing
-        @test length(e) == 0
+        result = Engines.SDDPEngine(params)
+        @test result isa Engines.SDDPEngine
         @test result.debug.subproblem_format == "mps"
     end
 
     @testset "debug-config-invalid-dict-type" begin
         params = _base_engine_dict()
         params["debug"] = "not a dict"
-        e = CompositeException()
-        result = Engines.SDDPEngine(params, e)
-        @test result === nothing
-        @test length(e) > 0
+        @test_throws r"SDDPEngine - Key 'debug' .* can't be converted" Engines.SDDPEngine(
+            params
+        )
     end
 
     @testset "format-extension" begin
@@ -130,9 +131,7 @@ using Test
     example_dir = joinpath(@__DIR__, "..", "example", "1dtoy")
 
     @testset "integration-write-subproblems-mof" begin
-        e = CompositeException()
-        original = SDDPlab.read_study(example_dir; e = e)
-        @test length(e) == 0
+        original = SDDPlab.read_study(example_dir)
 
         mktempdir() do tmpdir
             local model
@@ -142,15 +141,7 @@ using Test
             end
 
             debug_cfg = Engines.DebugConfig(true, Any[], "mof", false, 60.0)
-            engine = Engines.SDDPEngine(
-                original.engine.policy,
-                original.engine.simulation,
-                original.engine.diagnostics,
-                original.engine.solver,
-                original.engine.inflow_non_negativity,
-                original.engine.validation,
-                debug_cfg,
-            )
+            engine = _engine_with_debug(original, debug_cfg)
 
             @suppress Lab.debug(model, engine, tmpdir)
 
@@ -175,9 +166,7 @@ using Test
     end
 
     @testset "integration-write-subproblems-filtered-nodes" begin
-        e = CompositeException()
-        original = SDDPlab.read_study(example_dir; e = e)
-        @test length(e) == 0
+        original = SDDPlab.read_study(example_dir)
 
         mktempdir() do tmpdir
             local model
@@ -187,15 +176,7 @@ using Test
             end
 
             debug_cfg = Engines.DebugConfig(true, Any[2, 3], "mof", false, 60.0)
-            engine = Engines.SDDPEngine(
-                original.engine.policy,
-                original.engine.simulation,
-                original.engine.diagnostics,
-                original.engine.solver,
-                original.engine.inflow_non_negativity,
-                original.engine.validation,
-                debug_cfg,
-            )
+            engine = _engine_with_debug(original, debug_cfg)
 
             @suppress Lab.debug(model, engine, tmpdir)
 
@@ -213,9 +194,7 @@ using Test
     end
 
     @testset "integration-deterministic-equivalent-fresh-model" begin
-        e = CompositeException()
-        original = SDDPlab.read_study(example_dir; e = e)
-        @test length(e) == 0
+        original = SDDPlab.read_study(example_dir)
 
         mktempdir() do tmpdir
             local model
@@ -225,15 +204,7 @@ using Test
             end
 
             debug_cfg = Engines.DebugConfig(false, Any[], "mof", true, 60.0)
-            engine = Engines.SDDPEngine(
-                original.engine.policy,
-                original.engine.simulation,
-                original.engine.diagnostics,
-                original.engine.solver,
-                original.engine.inflow_non_negativity,
-                original.engine.validation,
-                debug_cfg,
-            )
+            engine = _engine_with_debug(original, debug_cfg)
 
             @suppress Lab.debug(model, engine, tmpdir)
 
@@ -251,9 +222,7 @@ using Test
     end
 
     @testset "integration-deterministic-equivalent-trained-model-error-captured" begin
-        e = CompositeException()
-        original = SDDPlab.read_study(example_dir; e = e)
-        @test length(e) == 0
+        original = SDDPlab.read_study(example_dir)
 
         mktempdir() do tmpdir
             local model
@@ -264,15 +233,7 @@ using Test
 
             # SDDP.deterministic_equivalent fails on trained models; verify the error is captured
             debug_cfg = Engines.DebugConfig(false, Any[], "mof", true, 60.0)
-            engine = Engines.SDDPEngine(
-                original.engine.policy,
-                original.engine.simulation,
-                original.engine.diagnostics,
-                original.engine.solver,
-                original.engine.inflow_non_negativity,
-                original.engine.validation,
-                debug_cfg,
-            )
+            engine = _engine_with_debug(original, debug_cfg)
 
             @suppress Lab.debug(model, engine, tmpdir)
 
@@ -288,9 +249,7 @@ using Test
     end
 
     @testset "integration-write-subproblems-lp-format" begin
-        e = CompositeException()
-        original = SDDPlab.read_study(example_dir; e = e)
-        @test length(e) == 0
+        original = SDDPlab.read_study(example_dir)
 
         mktempdir() do tmpdir
             local model
@@ -300,15 +259,7 @@ using Test
             end
 
             debug_cfg = Engines.DebugConfig(true, Any[], "lp", false, 60.0)
-            engine = Engines.SDDPEngine(
-                original.engine.policy,
-                original.engine.simulation,
-                original.engine.diagnostics,
-                original.engine.solver,
-                original.engine.inflow_non_negativity,
-                original.engine.validation,
-                debug_cfg,
-            )
+            engine = _engine_with_debug(original, debug_cfg)
 
             @suppress Lab.debug(model, engine, tmpdir)
 
@@ -321,9 +272,7 @@ using Test
     end
 
     @testset "integration-noop-default-config" begin
-        e = CompositeException()
-        original = SDDPlab.read_study(example_dir; e = e)
-        @test length(e) == 0
+        original = SDDPlab.read_study(example_dir)
 
         mktempdir() do tmpdir
             local model
@@ -333,15 +282,7 @@ using Test
             end
 
             debug_cfg = Engines.DebugConfig(false, Any[], "mof", false, 60.0)
-            engine = Engines.SDDPEngine(
-                original.engine.policy,
-                original.engine.simulation,
-                original.engine.diagnostics,
-                original.engine.solver,
-                original.engine.inflow_non_negativity,
-                original.engine.validation,
-                debug_cfg,
-            )
+            engine = _engine_with_debug(original, debug_cfg)
 
             @suppress Lab.debug(model, engine, tmpdir)
 
@@ -351,9 +292,7 @@ using Test
     end
 
     @testset "integration-study-debug-function" begin
-        e = CompositeException()
-        original = SDDPlab.read_study(example_dir; e = e)
-        @test length(e) == 0
+        original = SDDPlab.read_study(example_dir)
 
         mktempdir() do tmpdir
             local model
@@ -363,15 +302,7 @@ using Test
             end
 
             debug_cfg = Engines.DebugConfig(true, Any[], "mof", false, 60.0)
-            engine = Engines.SDDPEngine(
-                original.engine.policy,
-                original.engine.simulation,
-                original.engine.diagnostics,
-                original.engine.solver,
-                original.engine.inflow_non_negativity,
-                original.engine.validation,
-                debug_cfg,
-            )
+            engine = _engine_with_debug(original, debug_cfg)
             study = SDDPlab.Study(original.inputs, engine)
 
             @suppress SDDPlab.debug(study, model, tmpdir)
@@ -383,9 +314,7 @@ using Test
     end
 
     @testset "integration-summary-json-content" begin
-        e = CompositeException()
-        original = SDDPlab.read_study(example_dir; e = e)
-        @test length(e) == 0
+        original = SDDPlab.read_study(example_dir)
 
         mktempdir() do tmpdir
             local model
@@ -395,15 +324,7 @@ using Test
             end
 
             debug_cfg = Engines.DebugConfig(true, Any[2], "mof", false, 60.0)
-            engine = Engines.SDDPEngine(
-                original.engine.policy,
-                original.engine.simulation,
-                original.engine.diagnostics,
-                original.engine.solver,
-                original.engine.inflow_non_negativity,
-                original.engine.validation,
-                debug_cfg,
-            )
+            engine = _engine_with_debug(original, debug_cfg)
 
             @suppress Lab.debug(model, engine, tmpdir)
 
@@ -421,9 +342,7 @@ using Test
     end
 
     @testset "integration-error-recovery-invalid-node" begin
-        e = CompositeException()
-        original = SDDPlab.read_study(example_dir; e = e)
-        @test length(e) == 0
+        original = SDDPlab.read_study(example_dir)
 
         mktempdir() do tmpdir
             local model
@@ -432,15 +351,7 @@ using Test
             end
 
             debug_cfg = Engines.DebugConfig(true, Any[2, 9999], "mof", false, 60.0)
-            engine = Engines.SDDPEngine(
-                original.engine.policy,
-                original.engine.simulation,
-                original.engine.diagnostics,
-                original.engine.solver,
-                original.engine.inflow_non_negativity,
-                original.engine.validation,
-                debug_cfg,
-            )
+            engine = _engine_with_debug(original, debug_cfg)
 
             @suppress Lab.debug(model, engine, tmpdir)
 

@@ -48,15 +48,14 @@ using Test
     end
 
     @testset "e2e-1dtoy-build-train-simulate" begin
-        e = CompositeException()
-        study = SDDPlab.read_study(example_dir; e = e)
-        @test length(e) == 0
+        study = SDDPlab.read_study(example_dir)
+        @test study isa SDDPlab.Study
 
         @suppress begin
             using HiGHS
             model = SDDPlab.build(study, HiGHS.Optimizer)
             SDDPlab.train(study, model)
-            artifact = SDDPlab.simulate(study, model)
+            SDDPlab.simulate(study, model)
         end
         @test true  # reached here without error
     end

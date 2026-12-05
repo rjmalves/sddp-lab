@@ -326,9 +326,7 @@ using Test
 
     @testset "integration-1dtoy" begin
         @testset "analysis-on-trained-artifact" begin
-            e = CompositeException()
-            study = SDDPlab.read_study(example_dir; e = e)
-            @test length(e) == 0
+            study = SDDPlab.read_study(example_dir)
 
             local artifact
             @suppress begin
@@ -366,9 +364,7 @@ using Test
         end
 
         @testset "save-policy-writes-convergence-files-csv" begin
-            e = CompositeException()
-            study = SDDPlab.read_study(example_dir; e = e)
-            @test length(e) == 0
+            study = SDDPlab.read_study(example_dir)
 
             mktempdir() do tmpdir
                 local artifact
@@ -404,9 +400,7 @@ using Test
         end
 
         @testset "save-policy-writes-convergence-files-parquet" begin
-            e = CompositeException()
-            study = SDDPlab.read_study(example_dir; e = e)
-            @test length(e) == 0
+            study = SDDPlab.read_study(example_dir)
 
             mktempdir() do tmpdir
                 @suppress begin
