@@ -1,440 +1,297 @@
-function DiagnosticsConfig(d::Dict{String,Any}, e::CompositeException)
-    valid = validate_schema!(d, DIAGNOSTICS_SCHEMA, e)
-    valid_cross = valid && __validate_diagnostics_halt_ge_warn!(d, e)
-
-    return if valid_cross
-        DiagnosticsConfig(
-            d["run_numerical_report"], d["warn_threshold"], d["halt_threshold"]
-        )
-    else
-        nothing
-    end
-end
-
-function __build_diagnostics!(d::Dict{String,Any}, e::CompositeException)::Bool
-    if !haskey(d, "diagnostics")
-        d["diagnostics"] = DiagnosticsConfig(false, 1e6, 1e10)
-        return true
-    end
-
-    diag = d["diagnostics"]
-    if !(diag isa Dict)
-        push!(
-            e,
-            ErrorException(
-                "Key 'diagnostics' must be a Dict{String,Any}, got $(typeof(diag))"
-            ),
-        )
-        return false
-    end
-
-    diag_d = convert(Dict{String,Any}, diag)
-    result = DiagnosticsConfig(diag_d, e)
-    if result === nothing
-        return false
-    end
-
-    d["diagnostics"] = result
-    return true
+function DiagnosticsConfig(d::Dict{String,Any})
+    label = "DiagnosticsConfig"
+    assert_keys(d, DIAGNOSTICS_SCHEMA; label)
+    assert_types!(d, DIAGNOSTICS_SCHEMA; label)
+    halt, warn = d["halt_threshold"], d["warn_threshold"]
+    halt >= warn ||
+        error("$label - halt_threshold ($halt) must be >= warn_threshold ($warn)")
+    return DiagnosticsConfig(d["run_numerical_report"], warn, halt)
 end
 
 const VALID_SUBPROBLEM_FORMATS = ["mof", "lp", "mps"]
 
-function DebugConfig(d::Dict{String,Any}, e::CompositeException)
-    valid = validate_schema!(d, DEBUG_CONFIG_SCHEMA, e)
-    if !valid
-        return nothing
-    end
-
-    write_subproblems = get(d, "write_subproblems", false)
-    subproblem_nodes_raw = get(d, "subproblem_nodes", Any[])
-    subproblem_format = get(d, "subproblem_format", "mof")
-    deterministic_equivalent = get(d, "deterministic_equivalent", false)
-    det_equiv_time_limit = get(d, "det_equiv_time_limit", 60.0)
-
-    if !(subproblem_nodes_raw isa Vector)
-        push!(
-            e,
-            ErrorException(
-                "Key 'subproblem_nodes' must be a Vector, got $(typeof(subproblem_nodes_raw))",
-            ),
-        )
-        return nothing
-    end
-
-    if !(subproblem_format in VALID_SUBPROBLEM_FORMATS)
-        push!(
-            e,
-            AssertionError(
-                "subproblem_format ($subproblem_format) must be one of: $(join(VALID_SUBPROBLEM_FORMATS, ", "))",
-            ),
-        )
-        return nothing
-    end
-
+function DebugConfig(d::Dict{String,Any})
+    label = "DebugConfig"
+    assert_types!(d, DEBUG_CONFIG_SCHEMA; label)
+    fmt = get(d, "subproblem_format", "mof")
+    fmt in VALID_SUBPROBLEM_FORMATS || error(
+        "$label - subproblem_format ($fmt) must be one of: $(join(VALID_SUBPROBLEM_FORMATS, ", "))",
+    )
     return DebugConfig(
-        write_subproblems,
-        Vector{Any}(subproblem_nodes_raw),
-        subproblem_format,
-        deterministic_equivalent,
-        Float64(det_equiv_time_limit),
+        get(d, "write_subproblems", false),
+        Vector{Any}(get(d, "subproblem_nodes", Any[])),
+        fmt,
+        get(d, "deterministic_equivalent", false),
+        Float64(get(d, "det_equiv_time_limit", 60.0)),
     )
 end
 
-function __build_debug!(d::Dict{String,Any}, e::CompositeException)::Bool
-    if !haskey(d, "debug")
-        d["debug"] = DebugConfig(false, Any[], "mof", false, 60.0)
-        return true
-    end
-
-    dbg = d["debug"]
-    if !(dbg isa Dict)
-        push!(
-            e, ErrorException("Key 'debug' must be a Dict{String,Any}, got $(typeof(dbg))")
-        )
-        return false
-    end
-
-    dbg_d = convert(Dict{String,Any}, dbg)
-    result = DebugConfig(dbg_d, e)
-    if result === nothing
-        return false
-    end
-
-    d["debug"] = result
-    return true
+function SolverConfig(d::Dict{String,Any})
+    label = "SolverConfig"
+    assert_keys(d, SOLVER_CONFIG_SCHEMA; label)
+    assert_types!(d, SOLVER_CONFIG_SCHEMA; label)
+    return SolverConfig(d["name"], get(d, "attributes", Dict{String,Any}()))
 end
 
-function SolverConfig(d::Dict{String,Any}, e::CompositeException)
-    valid = validate_schema!(d, SOLVER_CONFIG_SCHEMA, e)
-    if !valid
-        return nothing
-    end
-    attrs = get(d, "attributes", Dict{String,Any}())
-    if !(attrs isa Dict)
-        push!(
-            e,
-            ErrorException(
-                "Key 'attributes' must be a Dict{String,Any}, got $(typeof(attrs))"
-            ),
-        )
-        return nothing
-    end
-    attrs_d = convert(Dict{String,Any}, attrs)
-    return SolverConfig(d["name"], attrs_d)
+function IterationLimit(d::Dict{String,Any})
+    label = "IterationLimit"
+    assert_keys(d, ITERATION_LIMIT_SCHEMA; label)
+    assert_types!(d, ITERATION_LIMIT_SCHEMA; label)
+    return IterationLimit(d["num_iterations"])
 end
 
-function __build_solver!(d::Dict{String,Any}, e::CompositeException)::Bool
-    if !haskey(d, "solver")
-        d["solver"] = SolverConfig("HiGHS", Dict{String,Any}())
-        return true
-    end
-
-    solver = d["solver"]
-    if !(solver isa Dict)
-        push!(
-            e,
-            ErrorException(
-                "Key 'solver' must be a Dict{String,Any}, got $(typeof(solver))"
-            ),
-        )
-        return false
-    end
-
-    solver_d = convert(Dict{String,Any}, solver)
-    result = SolverConfig(solver_d, e)
-    if result === nothing
-        return false
-    end
-
-    d["solver"] = result
-    return true
+function TimeLimit(d::Dict{String,Any})
+    label = "TimeLimit"
+    assert_keys(d, TIME_LIMIT_SCHEMA; label)
+    assert_types!(d, TIME_LIMIT_SCHEMA; label)
+    return TimeLimit(d["time_seconds"])
 end
 
-function IterationLimit(d::Dict{String,Any}, e::CompositeException)
-    valid = validate_schema!(d, ITERATION_LIMIT_SCHEMA, e)
-    return valid ? IterationLimit(d["num_iterations"]) : nothing
+function LowerBoundStability(d::Dict{String,Any})
+    label = "LowerBoundStability"
+    assert_keys(d, LOWER_BOUND_STABILITY_SCHEMA; label)
+    assert_types!(d, LOWER_BOUND_STABILITY_SCHEMA; label)
+    return LowerBoundStability(d["threshold"], d["num_iterations"])
 end
 
-function TimeLimit(d::Dict{String,Any}, e::CompositeException)
-    valid = validate_schema!(d, TIME_LIMIT_SCHEMA, e)
-    return valid ? TimeLimit(d["time_seconds"]) : nothing
+function Statistical(d::Dict{String,Any})
+    label = "Statistical"
+    assert_keys(d, STATISTICAL_SCHEMA; label)
+    assert_types!(d, STATISTICAL_SCHEMA; label)
+    return Statistical(d["num_replications"], d["iteration_period"], d["z_score"])
 end
 
-function LowerBoundStability(d::Dict{String,Any}, e::CompositeException)
-    valid = validate_schema!(d, LOWER_BOUND_STABILITY_SCHEMA, e)
-    return valid ? LowerBoundStability(d["threshold"], d["num_iterations"]) : nothing
+function SimulationStopping(d::Dict{String,Any})
+    label = "SimulationStopping"
+    assert_keys(d, SIMULATION_STOPPING_SCHEMA; label)
+    assert_types!(d, SIMULATION_STOPPING_SCHEMA; label)
+    return SimulationStopping(d["replications"], d["period"])
 end
 
-function Statistical(d::Dict{String,Any}, e::CompositeException)
-    valid = validate_schema!(d, STATISTICAL_SCHEMA, e)
-    return if valid
-        Statistical(d["num_replications"], d["iteration_period"], d["z_score"])
+function FirstStageStopping(d::Dict{String,Any})
+    label = "FirstStageStopping"
+    assert_keys(d, FIRST_STAGE_STOPPING_SCHEMA; label)
+    assert_types!(d, FIRST_STAGE_STOPPING_SCHEMA; label)
+    return FirstStageStopping(d["atol"], d["iterations"])
+end
+
+function StoppingChain(d::Dict{String,Any})
+    label = "StoppingChain"
+    assert_keys(d, STOPPING_CHAIN_SCHEMA; label)
+    assert_types!(d, STOPPING_CHAIN_SCHEMA; label)
+    rules = StoppingCriteria[
+        __single_object_factory(
+            @__MODULE__, r, StoppingCriteria; label = "$label rules[$i]"
+        ) for (i, r) in enumerate(d["rules"])
+    ]
+    return StoppingChain(rules)
+end
+
+function Convergence(d::Dict{String,Any})
+    label = "Convergence"
+    assert_keys(d, ["min_iterations", "max_iterations", "stopping_criteria"]; label)
+    assert_types!(d, CONVERGENCE_SCHEMA; label)
+    lo, hi = d["min_iterations"], d["max_iterations"]
+    hi >= lo || error("$label - max_iterations ($hi) must be >= min_iterations ($lo)")
+    criteria = if d["stopping_criteria"] isa Dict{String,Any}
+        StoppingCriteria[__single_object_factory(
+            @__MODULE__,
+            d["stopping_criteria"],
+            StoppingCriteria;
+            label = "stopping_criteria",
+        )]
     else
-        nothing
+        assert_types!(d, STOPPING_CRITERIA_LIST_SCHEMA; label)
+        StoppingCriteria[
+            __single_object_factory(
+                @__MODULE__, s, StoppingCriteria; label = "stopping_criteria[$i]"
+            ) for (i, s) in enumerate(d["stopping_criteria"])
+        ]
     end
+    return Convergence(lo, hi, criteria)
 end
 
-function SimulationStopping(d::Dict{String,Any}, e::CompositeException)
-    valid = validate_schema!(d, SIMULATION_STOPPING_SCHEMA, e)
-    return valid ? SimulationStopping(d["replications"], d["period"]) : nothing
+Serial(::Dict{String,Any}) = Serial()
+
+Asynchronous(::Dict{String,Any}) = Asynchronous()
+
+Threaded(::Dict{String,Any}) = Threaded()
+
+Expectation(::Dict{String,Any}) = Expectation()
+
+WorstCase(::Dict{String,Any}) = WorstCase()
+
+function AVaR(d::Dict{String,Any})
+    label = "AVaR"
+    assert_keys(d, AVAR_SCHEMA; label)
+    assert_types!(d, AVAR_SCHEMA; label)
+    return AVaR(d["alpha"])
 end
 
-function FirstStageStopping(d::Dict{String,Any}, e::CompositeException)
-    valid = validate_schema!(d, FIRST_STAGE_STOPPING_SCHEMA, e)
-    return valid ? FirstStageStopping(d["atol"], d["iterations"]) : nothing
+function CVaR(d::Dict{String,Any})
+    label = "CVaR"
+    assert_keys(d, CVAR_SCHEMA; label)
+    assert_types!(d, CVAR_SCHEMA; label)
+    return CVaR(d["alpha"], d["lambda"])
 end
 
-function StoppingChain(d::Dict{String,Any}, e::CompositeException)
-    valid_key = __validate_stopping_chain_rules_key_type!(d, e)
-    if !valid_key
-        return nothing
-    end
-
-    valid_internals = __build_stopping_chain_internals!(d, e)
-    if !valid_internals
-        return nothing
-    end
-
-    return StoppingChain(d["rules"]::Vector{StoppingCriteria})
+function Entropic(d::Dict{String,Any})
+    label = "Entropic"
+    assert_keys(d, ENTROPIC_SCHEMA; label)
+    assert_types!(d, ENTROPIC_SCHEMA; label)
+    return Entropic(d["theta"])
 end
 
-function Convergence(d::Dict{String,Any}, e::CompositeException)
-    valid_internals = __build_stopping_criteria!(d, e)
-    valid_schema = valid_internals && validate_schema!(d, CONVERGENCE_SCHEMA, e)
-    valid_keys_types = valid_schema && __validate_convergence_keys_types!(d, e)
-    valid_cross = valid_keys_types && __validate_convergence_min_max!(d, e)
-
-    return if valid_cross
-        sc = d["stopping_criteria"]
-        sc_vec = sc isa Vector{StoppingCriteria} ? sc : StoppingCriteria[sc]
-        Convergence(d["min_iterations"], d["max_iterations"], sc_vec)
-    else
-        nothing
-    end
+function WassersteinRM(d::Dict{String,Any})
+    label = "WassersteinRM"
+    assert_keys(d, WASSERSTEIN_RM_SCHEMA; label)
+    assert_types!(d, WASSERSTEIN_RM_SCHEMA; label)
+    return WassersteinRM(d["alpha"])
 end
 
-function Serial(::Dict{String,Any}, ::CompositeException)
-    return Serial()
+function ModifiedChiSquared(d::Dict{String,Any})
+    label = "ModifiedChiSquared"
+    assert_keys(d, MODIFIED_CHI_SQUARED_SCHEMA; label)
+    assert_types!(d, MODIFIED_CHI_SQUARED_SCHEMA; label)
+    return ModifiedChiSquared(d["radius"], d["minimum_std"])
 end
 
-function Asynchronous(::Dict{String,Any}, ::CompositeException)
-    return Asynchronous()
-end
-
-function Threaded(::Dict{String,Any}, ::CompositeException)
-    return Threaded()
-end
-
-function Expectation(::Dict{String,Any}, ::CompositeException)
-    return Expectation()
-end
-
-function WorstCase(::Dict{String,Any}, ::CompositeException)
-    return WorstCase()
-end
-
-function AVaR(d::Dict{String,Any}, e::CompositeException)
-    valid = validate_schema!(d, AVAR_SCHEMA, e)
-    return valid ? AVaR(d["alpha"]) : nothing
-end
-
-function CVaR(d::Dict{String,Any}, e::CompositeException)
-    valid = validate_schema!(d, CVAR_SCHEMA, e)
-    return valid ? CVaR(d["alpha"], d["lambda"]) : nothing
-end
-
-function Entropic(d::Dict{String,Any}, e::CompositeException)
-    valid = validate_schema!(d, ENTROPIC_SCHEMA, e)
-    return valid ? Entropic(d["theta"]) : nothing
-end
-
-function WassersteinRM(d::Dict{String,Any}, e::CompositeException)
-    valid = validate_schema!(d, WASSERSTEIN_RM_SCHEMA, e)
-    return valid ? WassersteinRM(d["alpha"]) : nothing
-end
-
-function ModifiedChiSquared(d::Dict{String,Any}, e::CompositeException)
-    valid = validate_schema!(d, MODIFIED_CHI_SQUARED_SCHEMA, e)
-    return valid ? ModifiedChiSquared(d["radius"], d["minimum_std"]) : nothing
-end
-
-function ConvexCombination(d::Dict{String,Any}, e::CompositeException)
-    valid_key = __validate_convex_combination_measures_key_type!(d, e)
-    if !valid_key
-        return nothing
-    end
-
-    valid_internals = __build_convex_combination_internals!(d, e)
-    if !valid_internals
-        return nothing
-    end
-
-    measures = d["measures"]::Vector{Tuple{Real,RiskMeasure}}
-    valid_weights = __validate_convex_combination_weights!(measures, e)
-
-    return valid_weights ? ConvexCombination(measures) : nothing
-end
-
-function DefaultSampling(::Dict{String,Any}, ::CompositeException)
-    return DefaultSampling()
-end
-
-function InSampleMC(d::Dict{String,Any}, e::CompositeException)
-    valid = validate_schema!(d, INSAMPLE_MC_SCHEMA, e)
-    return valid ? InSampleMC(d["max_depth"], d["terminate_on_dummy_leaf"]) : nothing
-end
-
-function PSRSampling(d::Dict{String,Any}, e::CompositeException)
-    valid = validate_schema!(d, PSR_SAMPLING_SCHEMA, e)
-    return valid ? PSRSampling(d["num_samples"]) : nothing
-end
-
-function DefaultDuality(::Dict{String,Any}, ::CompositeException)
-    return DefaultDuality()
-end
-
-function ContinuousConicDualityHandler(::Dict{String,Any}, ::CompositeException)
-    return ContinuousConicDualityHandler()
-end
-
-function StrengthenedConicDualityHandler(::Dict{String,Any}, ::CompositeException)
-    return StrengthenedConicDualityHandler()
-end
-
-function LagrangianDualityHandler(::Dict{String,Any}, ::CompositeException)
-    return LagrangianDualityHandler()
-end
-
-function BanditDualityHandler(d::Dict{String,Any}, e::CompositeException)
-    valid_key = __validate_bandit_duality_handlers_key_type!(d, e)
-    if !valid_key
-        return nothing
-    end
-
-    valid_internals = __build_bandit_duality_internals!(d, e)
-    if !valid_internals
-        return nothing
-    end
-
-    handlers = d["handlers"]::Vector{DualityHandler}
-    valid_count = __validate_bandit_duality_handler_count!(handlers, e)
-
-    return valid_count ? BanditDualityHandler(handlers) : nothing
-end
-
-function DefaultForwardPassStrategy(::Dict{String,Any}, ::CompositeException)
-    return DefaultForwardPassStrategy()
-end
-
-function RevisitingForwardPassStrategy(d::Dict{String,Any}, e::CompositeException)
-    valid = validate_schema!(d, REVISITING_FORWARD_PASS_SCHEMA, e)
-    return valid ? RevisitingForwardPassStrategy(d["period"]) : nothing
-end
-
-function RiskAdjustedForwardPassStrategy(::Dict{String,Any}, ::CompositeException)
-    return RiskAdjustedForwardPassStrategy()
-end
-
-function RegularizedForwardPassStrategy(d::Dict{String,Any}, e::CompositeException)
-    valid = validate_schema!(d, REGULARIZED_FORWARD_PASS_SCHEMA, e)
-    return valid ? RegularizedForwardPassStrategy(d["rho"]) : nothing
-end
-
-function SingleCut(::Dict{String,Any}, ::CompositeException)
-    return SingleCut()
-end
-
-function MultiCut(::Dict{String,Any}, ::CompositeException)
-    return MultiCut()
-end
-
-function NoScaling(::Dict{String,Any}, ::CompositeException)
-    return NoScaling()
-end
-
-function AutoScaling(::Dict{String,Any}, ::CompositeException)
-    return AutoScaling()
-end
-
-function TrainingLogConfig(d::Dict{String,Any}, e::CompositeException)
-    valid = validate_schema!(d, TRAINING_LOG_CONFIG_SCHEMA, e)
-
-    return if valid
-        TrainingLogConfig(
-            get(d, "log_file", ""),
-            get(d, "log_frequency", 1),
-            get(d, "log_every_iteration", false),
-            get(d, "print_level", 1),
+function ConvexCombination(d::Dict{String,Any})
+    label = "ConvexCombination"
+    assert_keys(d, CONVEX_COMBINATION_SCHEMA; label)
+    assert_types!(d, CONVEX_COMBINATION_SCHEMA; label)
+    measures = Tuple{Real,RiskMeasure}[]
+    for (i, m) in enumerate(d["measures"])
+        m_label = "$label measures[$i]"
+        assert_keys(m, CONVEX_MEASURE_SCHEMA; label = m_label)
+        assert_types!(m, CONVEX_MEASURE_SCHEMA; label = m_label)
+        w = m["weight"]
+        0.0 < w <= 1.0 || error("$m_label - weight ($w) must be in (0, 1]")
+        rm = __single_object_factory(
+            @__MODULE__, m["risk_measure"], RiskMeasure; label = "$m_label risk_measure"
         )
-    else
-        nothing
+        push!(measures, (w, rm))
     end
+    s = sum(first, measures)
+    abs(s - 1.0) <= 1e-6 || error("$label - weights sum to $s, expected 1.0")
+    return ConvexCombination(measures)
 end
 
-function __build_logging!(d::Dict{String,Any}, e::CompositeException)::Bool
-    if !haskey(d, "logging")
-        d["logging"] = TrainingLogConfig("", 1, false, 1)
-        return true
-    end
+DefaultSampling(::Dict{String,Any}) = DefaultSampling()
 
-    logging = d["logging"]
-    if !(logging isa Dict)
-        push!(
-            e,
-            ErrorException(
-                "Key 'logging' must be a Dict{String,Any}, got $(typeof(logging))"
-            ),
-        )
-        return false
-    end
-
-    logging_d = convert(Dict{String,Any}, logging)
-    result = TrainingLogConfig(logging_d, e)
-    if result === nothing
-        return false
-    end
-
-    d["logging"] = result
-    return true
+function InSampleMC(d::Dict{String,Any})
+    label = "InSampleMC"
+    assert_keys(d, INSAMPLE_MC_SCHEMA; label)
+    assert_types!(d, INSAMPLE_MC_SCHEMA; label)
+    return InSampleMC(d["max_depth"], d["terminate_on_dummy_leaf"])
 end
 
-function SDDPPolicyTaskDefinition(d::Dict{String,Any}, e::CompositeException)
-    valid_internals = __build_sddp_policy_task_definition_internals_from_dicts!(d, e)
-    valid_keys_types =
-        valid_internals && __validate_sddp_policy_task_definition_keys_types!(d, e)
+function PSRSampling(d::Dict{String,Any})
+    label = "PSRSampling"
+    assert_keys(d, PSR_SAMPLING_SCHEMA; label)
+    assert_types!(d, PSR_SAMPLING_SCHEMA; label)
+    return PSRSampling(d["num_samples"])
+end
 
-    return if valid_keys_types
-        SDDPPolicyTaskDefinition(
-            d["convergence"],
-            d["risk_measure"],
-            d["parallel_scheme"],
+DefaultDuality(::Dict{String,Any}) = DefaultDuality()
+
+ContinuousConicDualityHandler(::Dict{String,Any}) = ContinuousConicDualityHandler()
+
+StrengthenedConicDualityHandler(::Dict{String,Any}) = StrengthenedConicDualityHandler()
+
+LagrangianDualityHandler(::Dict{String,Any}) = LagrangianDualityHandler()
+
+function BanditDualityHandler(d::Dict{String,Any})
+    label = "BanditDualityHandler"
+    assert_keys(d, BANDIT_DUALITY_SCHEMA; label)
+    assert_types!(d, BANDIT_DUALITY_SCHEMA; label)
+    n = length(d["handlers"])
+    n >= 2 || error("$label - must have at least 2 handlers (got $n)")
+    handlers = DualityHandler[
+        __single_object_factory(
+            @__MODULE__, h, DualityHandler; label = "$label handlers[$i]"
+        ) for (i, h) in enumerate(d["handlers"])
+    ]
+    return BanditDualityHandler(handlers)
+end
+
+DefaultForwardPassStrategy(::Dict{String,Any}) = DefaultForwardPassStrategy()
+
+function RevisitingForwardPassStrategy(d::Dict{String,Any})
+    label = "RevisitingForwardPassStrategy"
+    assert_keys(d, REVISITING_FORWARD_PASS_SCHEMA; label)
+    assert_types!(d, REVISITING_FORWARD_PASS_SCHEMA; label)
+    return RevisitingForwardPassStrategy(d["period"])
+end
+
+RiskAdjustedForwardPassStrategy(::Dict{String,Any}) = RiskAdjustedForwardPassStrategy()
+
+function RegularizedForwardPassStrategy(d::Dict{String,Any})
+    label = "RegularizedForwardPassStrategy"
+    assert_keys(d, REGULARIZED_FORWARD_PASS_SCHEMA; label)
+    assert_types!(d, REGULARIZED_FORWARD_PASS_SCHEMA; label)
+    return RegularizedForwardPassStrategy(d["rho"])
+end
+
+SingleCut(::Dict{String,Any}) = SingleCut()
+
+MultiCut(::Dict{String,Any}) = MultiCut()
+
+NoScaling(::Dict{String,Any}) = NoScaling()
+
+AutoScaling(::Dict{String,Any}) = AutoScaling()
+
+function TrainingLogConfig(d::Dict{String,Any})
+    assert_types!(d, TRAINING_LOG_CONFIG_SCHEMA; label = "TrainingLogConfig")
+    return TrainingLogConfig(
+        get(d, "log_file", ""),
+        get(d, "log_frequency", 1),
+        get(d, "log_every_iteration", false),
+        get(d, "print_level", 1),
+    )
+end
+
+function SDDPPolicyTaskDefinition(d::Dict{String,Any})
+    label = "policy"
+    assert_keys(d, SDDP_POLICY_TASK_DEFINITION_SCHEMA; label)
+    assert_types!(d, SDDP_POLICY_TASK_DEFINITION_SCHEMA; label)
+    slot(k, T) = __single_object_factory(@__MODULE__, d[k], T; label = "$label $k")
+    opt(k, T, default) = haskey(d, k) ? slot(k, T) : default
+    return SDDPPolicyTaskDefinition(
+        Convergence(d["convergence"]),
+        slot("risk_measure", RiskMeasure),
+        slot("parallel_scheme", ParallelScheme),
+        opt("sampling_scheme", SamplingScheme, DefaultSampling()),
+        opt("duality_handler", DualityHandler, DefaultDuality()),
+        opt("forward_pass", ForwardPassStrategy, DefaultForwardPassStrategy()),
+        opt("cut_type", CutType, SingleCut()),
+        opt("scaling", ScalingMode, NoScaling()),
+        if haskey(d, "logging")
+            TrainingLogConfig(d["logging"])
+        else
+            TrainingLogConfig("", 1, false, 1)
+        end,
+    )
+end
+
+function SDDPSimulationTaskDefinition(d::Dict{String,Any})
+    label = "simulation"
+    assert_keys(d, SDDP_SIMULATION_TASK_DEFINITION_SCHEMA; label)
+    assert_types!(d, SDDP_SIMULATION_TASK_DEFINITION_SCHEMA; label)
+    parallel = __single_object_factory(
+        @__MODULE__, d["parallel_scheme"], ParallelScheme; label = "$label parallel_scheme"
+    )
+    sampling = if haskey(d, "sampling_scheme")
+        __single_object_factory(
+            @__MODULE__,
             d["sampling_scheme"],
-            d["duality_handler"],
-            d["forward_pass"],
-            d["cut_type"],
-            d["scaling"],
-            d["logging"],
+            SamplingScheme;
+            label = "$label sampling_scheme",
         )
     else
-        nothing
+        DefaultSampling()
     end
-end
-
-function SDDPSimulationTaskDefinition(d::Dict{String,Any}, e::CompositeException)
-    valid_internals = __build_sddp_simulation_task_definition_internals_from_dicts!(d, e)
-    valid_schema =
-        valid_internals && validate_schema!(d, SDDP_SIMULATION_TASK_DEFINITION_SCHEMA, e)
-    valid_keys_types =
-        valid_schema && __validate_sddp_simulation_task_definition_keys_types!(d, e)
-
-    return if valid_keys_types
-        SDDPSimulationTaskDefinition(
-            d["num_simulated_series"], d["parallel_scheme"], d["sampling_scheme"]
-        )
-    else
-        nothing
-    end
+    return SDDPSimulationTaskDefinition(d["num_simulated_series"], parallel, sampling)
 end
 
 function generate_stopping_rule(s::IterationLimit)::SDDP.AbstractStoppingRule
@@ -620,373 +477,4 @@ end
 
 function generate_cut_type(::MultiCut)::SDDP.CutType
     return SDDP.MULTI_CUT
-end
-
-function __build_stopping_criteria!(d::Dict{String,Any}, e::CompositeException)::Bool
-    valid_key_types = __validate_stopping_criteria_main_key_type!(d, e)
-    if !valid_key_types
-        return false
-    end
-
-    sc = d["stopping_criteria"]
-    if sc isa Dict{String,Any}
-        result = __kind_factory!(@__MODULE__, d, "stopping_criteria", e)
-        if result && d["stopping_criteria"] !== nothing
-            d["stopping_criteria"] = StoppingCriteria[d["stopping_criteria"]::StoppingCriteria]
-        end
-        return result
-    elseif sc isa Vector{Dict{String,Any}}
-        built = StoppingCriteria[]
-        all_valid = true
-        for (i, item_d) in enumerate(sc)
-            obj = __single_object_factory(@__MODULE__, item_d, e)
-            if obj === nothing
-                all_valid = false
-                continue
-            end
-            if !(obj isa StoppingCriteria)
-                push!(
-                    e,
-                    AssertionError(
-                        "stopping_criteria[$i] kind ($(typeof(obj))) is not a StoppingCriteria",
-                    ),
-                )
-                all_valid = false
-                continue
-            end
-            push!(built, obj)
-        end
-        if all_valid
-            d["stopping_criteria"] = built
-        end
-        return all_valid
-    else
-        push!(
-            e,
-            ErrorException(
-                "stopping_criteria must be a Dict or Vector{Dict}, got $(typeof(sc))"
-            ),
-        )
-        return false
-    end
-end
-
-function __build_stopping_chain_internals!(d::Dict{String,Any}, e::CompositeException)::Bool
-    raw_rules = d["rules"]
-    built_rules = StoppingCriteria[]
-    all_valid = true
-
-    for (i, entry) in enumerate(raw_rules)
-        if !(entry isa Dict)
-            push!(e, ErrorException("StoppingChain rules[$i] must be a Dict"))
-            all_valid = false
-            continue
-        end
-        entry_d = convert(Dict{String,Any}, entry)
-
-        obj = __single_object_factory(@__MODULE__, entry_d, e)
-        if obj === nothing
-            all_valid = false
-            continue
-        end
-
-        if !(obj isa StoppingCriteria)
-            push!(
-                e,
-                AssertionError(
-                    "StoppingChain rules[$i] kind ($(typeof(obj))) is not a StoppingCriteria",
-                ),
-            )
-            all_valid = false
-            continue
-        end
-
-        push!(built_rules, obj)
-    end
-
-    if all_valid
-        d["rules"] = built_rules
-    end
-    return all_valid
-end
-
-function __build_convergence!(d::Dict{String,Any}, e::CompositeException)::Bool
-    valid_key_types = __validate_convergence_main_key_type!(d, e)
-    if !valid_key_types
-        return false
-    end
-
-    convergence_d = d["convergence"]
-
-    valid_key_types = __validate_convergence_keys_types_before_build!(convergence_d, e)
-    if !valid_key_types
-        return false
-    end
-
-    d["convergence"] = Convergence(convergence_d, e)
-    return d["convergence"] !== nothing
-end
-
-function __build_parallel_scheme!(d::Dict{String,Any}, e::CompositeException)::Bool
-    valid_key_types = __validate_parallel_scheme_main_key_type!(d, e)
-    if !valid_key_types
-        return false
-    end
-
-    return __kind_factory!(@__MODULE__, d, "parallel_scheme", e)
-end
-
-function __build_risk_measure!(d::Dict{String,Any}, e::CompositeException)::Bool
-    valid_key_types = __validate_risk_measure_main_key_type!(d, e)
-    if !valid_key_types
-        return false
-    end
-
-    return __kind_factory!(@__MODULE__, d, "risk_measure", e)
-end
-
-function __build_sampling_scheme!(d::Dict{String,Any}, e::CompositeException)::Bool
-    if !haskey(d, "sampling_scheme")
-        d["sampling_scheme"] = DefaultSampling()
-        return true
-    end
-
-    valid_key_types = __validate_sampling_scheme_main_key_type!(d, e)
-    if !valid_key_types
-        return false
-    end
-
-    return __kind_factory!(@__MODULE__, d, "sampling_scheme", e)
-end
-
-function __build_duality_handler!(d::Dict{String,Any}, e::CompositeException)::Bool
-    if !haskey(d, "duality_handler")
-        d["duality_handler"] = DefaultDuality()
-        return true
-    end
-
-    valid_key_types = __validate_duality_handler_main_key_type!(d, e)
-    if !valid_key_types
-        return false
-    end
-
-    return __kind_factory!(@__MODULE__, d, "duality_handler", e)
-end
-
-function __build_forward_pass!(d::Dict{String,Any}, e::CompositeException)::Bool
-    if !haskey(d, "forward_pass")
-        d["forward_pass"] = DefaultForwardPassStrategy()
-        return true
-    end
-
-    valid_key_types = __validate_forward_pass_main_key_type!(d, e)
-    if !valid_key_types
-        return false
-    end
-
-    return __kind_factory!(@__MODULE__, d, "forward_pass", e)
-end
-
-function __build_cut_type!(d::Dict{String,Any}, e::CompositeException)::Bool
-    if !haskey(d, "cut_type")
-        d["cut_type"] = SingleCut()
-        return true
-    end
-
-    valid_key_types = __validate_cut_type_main_key_type!(d, e)
-    if !valid_key_types
-        return false
-    end
-
-    return __kind_factory!(@__MODULE__, d, "cut_type", e)
-end
-
-function __build_scaling!(d::Dict{String,Any}, e::CompositeException)::Bool
-    if !haskey(d, "scaling")
-        d["scaling"] = NoScaling()
-        return true
-    end
-
-    valid_key_types = __validate_scaling_main_key_type!(d, e)
-    if !valid_key_types
-        return false
-    end
-
-    return __kind_factory!(@__MODULE__, d, "scaling", e)
-end
-
-function __build_bandit_duality_internals!(d::Dict{String,Any}, e::CompositeException)::Bool
-    raw_handlers = d["handlers"]
-    built_handlers = DualityHandler[]
-    all_valid = true
-
-    for (i, entry) in enumerate(raw_handlers)
-        if !(entry isa Dict)
-            push!(e, ErrorException("BanditDualityHandler handlers[$i] must be a Dict"))
-            all_valid = false
-            continue
-        end
-        entry_d = convert(Dict{String,Any}, entry)
-
-        obj = __single_object_factory(@__MODULE__, entry_d, e)
-        if obj === nothing
-            all_valid = false
-            continue
-        end
-
-        if !(obj isa DualityHandler)
-            push!(
-                e,
-                AssertionError(
-                    "BanditDualityHandler handlers[$i] kind ($(typeof(obj))) is not a DualityHandler",
-                ),
-            )
-            all_valid = false
-            continue
-        end
-
-        push!(built_handlers, obj)
-    end
-
-    if all_valid
-        d["handlers"] = built_handlers
-    end
-    return all_valid
-end
-
-function __build_convex_combination_internals!(
-    d::Dict{String,Any}, e::CompositeException
-)::Bool
-    raw_measures = d["measures"]
-    built_measures = Tuple{Real,RiskMeasure}[]
-    all_valid = true
-
-    for (i, entry) in enumerate(raw_measures)
-        if !(entry isa Dict)
-            push!(e, ErrorException("ConvexCombination measures[$i] must be a Dict"))
-            all_valid = false
-            continue
-        end
-        entry_d = convert(Dict{String,Any}, entry)
-
-        valid_weight = __validate_keys!(entry_d, ["weight"], e)
-        if !valid_weight
-            all_valid = false
-            continue
-        end
-        weight = entry_d["weight"]
-        if !(weight isa Real)
-            push!(e, ErrorException("Key 'weight' ($weight) can't be converted to Real"))
-            all_valid = false
-            continue
-        end
-        weight = convert(Float64, weight)
-        if weight <= 0.0 || weight > 1.0
-            push!(
-                e,
-                AssertionError(
-                    "ConvexCombination measures[$i] weight ($weight) must be in (0, 1]"
-                ),
-            )
-            all_valid = false
-            continue
-        end
-
-        valid_rm_key = __validate_keys!(entry_d, ["risk_measure"], e)
-        if !valid_rm_key
-            all_valid = false
-            continue
-        end
-        rm_d = entry_d["risk_measure"]
-        if !(rm_d isa Dict)
-            push!(e, ErrorException("Key 'risk_measure' must be a Dict"))
-            all_valid = false
-            continue
-        end
-        rm_dict = convert(Dict{String,Any}, rm_d)
-
-        valid_kind_params = __validate_kind_params_keys!(rm_dict, e)
-        if !valid_kind_params
-            all_valid = false
-            continue
-        end
-
-        kind = rm_dict["kind"]
-        params = rm_dict["params"]
-
-        kind_type = nothing
-        try
-            kind_type = getfield(@__MODULE__, Symbol(kind))
-        catch
-            push!(e, AssertionError("Kind ($kind) not recognized"))
-            all_valid = false
-            continue
-        end
-
-        rm_obj = kind_type(convert(Dict{String,Any}, params), e)
-        if rm_obj === nothing
-            all_valid = false
-            continue
-        end
-
-        if !(rm_obj isa RiskMeasure)
-            push!(
-                e,
-                AssertionError(
-                    "ConvexCombination measures[$i] risk_measure kind ($kind) is not a RiskMeasure",
-                ),
-            )
-            all_valid = false
-            continue
-        end
-
-        push!(built_measures, (weight, rm_obj))
-    end
-
-    if all_valid
-        d["measures"] = built_measures
-    end
-    return all_valid
-end
-
-function __build_sddp_policy_task_definition!(
-    d::Dict{String,Any}, e::CompositeException
-)::Bool
-    valid_key_types = __validate_sddp_policy_task_definition_main_key_type!(d, e)
-    if !valid_key_types
-        return false
-    end
-
-    policy_d = d["policy"]
-
-    valid_key_types = __validate_sddp_policy_task_definition_keys_types_before_build!(
-        policy_d, e
-    )
-    if !valid_key_types
-        return false
-    end
-
-    d["policy"] = SDDPPolicyTaskDefinition(policy_d, e)
-    return d["policy"] !== nothing
-end
-
-function __build_sddp_simulation_task_definition!(
-    d::Dict{String,Any}, e::CompositeException
-)::Bool
-    valid_key_types = __validate_sddp_simulation_task_definition_main_key_type!(d, e)
-    if !valid_key_types
-        return false
-    end
-
-    simulation_d = d["simulation"]
-
-    valid_key_types = __validate_sddp_simulation_task_definition_keys_types_before_build!(
-        simulation_d, e
-    )
-    if !valid_key_types
-        return false
-    end
-
-    d["simulation"] = SDDPSimulationTaskDefinition(simulation_d, e)
-    return d["simulation"] !== nothing
 end

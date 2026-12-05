@@ -35,11 +35,11 @@ RISK_MEASURE_DICT_D = Dict{String,Any}(
                     Dict{String,Any}("policy" => policy_d, "simulation" => sim_d),
             ),
         )
-        e = CompositeException()
-        Engines.__build_engine!(d, e)
-        @test length(e) == 0
-        @test d["engine"] isa Engines.SDDPEngine
-        @test d["engine"].policy.parallel_scheme isa Engines.Asynchronous
+        engine = SDDPlab.Utils.__single_object_factory(
+            Engines, d["engine"], Engines.Engine; label = "engine"
+        )
+        @test engine isa Engines.SDDPEngine
+        @test engine.policy.parallel_scheme isa Engines.Asynchronous
     end
 
     @testset "generate-parallel-scheme-returns-sddp-type" begin

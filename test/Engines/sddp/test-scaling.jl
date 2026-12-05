@@ -4,118 +4,87 @@ import SDDPlab: System
 using SDDP: SDDP
 using Graphs
 
+NO_SCALING_DICT = Dict{String,Any}()
+AUTO_SCALING_DICT = Dict{String,Any}()
+SCALING_POLICY_DICT = Dict{String,Any}(
+    "convergence" => Dict{String,Any}(
+        "min_iterations" => 10,
+        "max_iterations" => 128,
+        "stopping_criteria" => Dict{String,Any}(
+            "kind" => "IterationLimit",
+            "params" => Dict{String,Any}("num_iterations" => 128),
+        ),
+    ),
+    "risk_measure" =>
+        Dict{String,Any}("kind" => "Expectation", "params" => Dict{String,Any}()),
+    "parallel_scheme" =>
+        Dict{String,Any}("kind" => "Serial", "params" => Dict{String,Any}()),
+)
+
 @testset "engines-sddp-scaling" begin
 
     # JSONC PARSING TESTS ----------------------------------------------------------------
 
     @testset "no-scaling-from-dict" begin
-        d = convert(Dict{String,Any}, Dict())
-        e = CompositeException()
-        result = Engines.NoScaling(d, e)
-        @test typeof(result) === Engines.NoScaling
-        @test length(e) == 0
+        @test Engines.NoScaling(deepcopy(NO_SCALING_DICT)) isa Engines.NoScaling
     end
 
     @testset "auto-scaling-from-dict" begin
-        d = convert(Dict{String,Any}, Dict())
-        e = CompositeException()
-        result = Engines.AutoScaling(d, e)
-        @test typeof(result) === Engines.AutoScaling
-        @test length(e) == 0
+        @test Engines.AutoScaling(deepcopy(AUTO_SCALING_DICT)) isa Engines.AutoScaling
     end
 
     @testset "scaling-backward-compat-no-key" begin
-        d = Dict{String,Any}(
-            "convergence" => Dict{String,Any}(
-                "min_iterations" => 10,
-                "max_iterations" => 128,
-                "stopping_criteria" => Dict{String,Any}(
-                    "kind" => "IterationLimit",
-                    "params" => Dict{String,Any}("num_iterations" => 128),
-                ),
-            ),
-            "risk_measure" =>
-                Dict{String,Any}("kind" => "Expectation", "params" => Dict{String,Any}()),
-            "parallel_scheme" =>
-                Dict{String,Any}("kind" => "Serial", "params" => Dict{String,Any}()),
-        )
-        e = CompositeException()
-        result = Engines.SDDPPolicyTaskDefinition(d, e)
-        @test result !== nothing
-        @test typeof(result) === Engines.SDDPPolicyTaskDefinition
-        @test typeof(result.scaling) === Engines.NoScaling
+        result = Engines.SDDPPolicyTaskDefinition(deepcopy(SCALING_POLICY_DICT))
+        @test result isa Engines.SDDPPolicyTaskDefinition
+        @test result.scaling isa Engines.NoScaling
     end
 
     @testset "scaling-kind-factory-noscaling" begin
-        d = Dict{String,Any}(
-            "convergence" => Dict{String,Any}(
-                "min_iterations" => 10,
-                "max_iterations" => 128,
-                "stopping_criteria" => Dict{String,Any}(
-                    "kind" => "IterationLimit",
-                    "params" => Dict{String,Any}("num_iterations" => 128),
-                ),
-            ),
-            "risk_measure" =>
-                Dict{String,Any}("kind" => "Expectation", "params" => Dict{String,Any}()),
-            "parallel_scheme" =>
-                Dict{String,Any}("kind" => "Serial", "params" => Dict{String,Any}()),
-            "scaling" =>
-                Dict{String,Any}("kind" => "NoScaling", "params" => Dict{String,Any}()),
+        d = deepcopy(SCALING_POLICY_DICT)
+        d["scaling"] = Dict{String,Any}(
+            "kind" => "NoScaling", "params" => Dict{String,Any}()
         )
-        e = CompositeException()
-        result = Engines.SDDPPolicyTaskDefinition(d, e)
-        @test result !== nothing
-        @test typeof(result) === Engines.SDDPPolicyTaskDefinition
-        @test typeof(result.scaling) === Engines.NoScaling
+        result = Engines.SDDPPolicyTaskDefinition(d)
+        @test result isa Engines.SDDPPolicyTaskDefinition
+        @test result.scaling isa Engines.NoScaling
     end
 
     @testset "scaling-kind-factory-autoscaling" begin
-        d = Dict{String,Any}(
-            "convergence" => Dict{String,Any}(
-                "min_iterations" => 10,
-                "max_iterations" => 128,
-                "stopping_criteria" => Dict{String,Any}(
-                    "kind" => "IterationLimit",
-                    "params" => Dict{String,Any}("num_iterations" => 128),
-                ),
-            ),
-            "risk_measure" =>
-                Dict{String,Any}("kind" => "Expectation", "params" => Dict{String,Any}()),
-            "parallel_scheme" =>
-                Dict{String,Any}("kind" => "Serial", "params" => Dict{String,Any}()),
-            "scaling" =>
-                Dict{String,Any}("kind" => "AutoScaling", "params" => Dict{String,Any}()),
+        d = deepcopy(SCALING_POLICY_DICT)
+        d["scaling"] = Dict{String,Any}(
+            "kind" => "AutoScaling", "params" => Dict{String,Any}()
         )
-        e = CompositeException()
-        result = Engines.SDDPPolicyTaskDefinition(d, e)
-        @test result !== nothing
-        @test typeof(result) === Engines.SDDPPolicyTaskDefinition
-        @test typeof(result.scaling) === Engines.AutoScaling
+        result = Engines.SDDPPolicyTaskDefinition(d)
+        @test result isa Engines.SDDPPolicyTaskDefinition
+        @test result.scaling isa Engines.AutoScaling
     end
 
     @testset "scaling-invalid-kind" begin
-        d = Dict{String,Any}(
-            "convergence" => Dict{String,Any}(
-                "min_iterations" => 10,
-                "max_iterations" => 128,
-                "stopping_criteria" => Dict{String,Any}(
-                    "kind" => "IterationLimit",
-                    "params" => Dict{String,Any}("num_iterations" => 128),
-                ),
-            ),
-            "risk_measure" =>
-                Dict{String,Any}("kind" => "Expectation", "params" => Dict{String,Any}()),
-            "parallel_scheme" =>
-                Dict{String,Any}("kind" => "Serial", "params" => Dict{String,Any}()),
-            "scaling" => Dict{String,Any}(
-                "kind" => "NonExistentScaling", "params" => Dict{String,Any}()
-            ),
+        d = deepcopy(SCALING_POLICY_DICT)
+        d["scaling"] = Dict{String,Any}(
+            "kind" => "NonExistentScaling", "params" => Dict{String,Any}()
         )
-        e = CompositeException()
-        result = Engines.SDDPPolicyTaskDefinition(d, e)
-        @test result === nothing
-        @test length(e) > 0
+        @test_throws r"policy scaling - Kind \(NonExistentScaling\) not recognized" Engines.SDDPPolicyTaskDefinition(
+            d
+        )
+    end
+
+    @testset "scaling-wrong-slot-kind" begin
+        d = deepcopy(SCALING_POLICY_DICT)
+        d["scaling"] = Dict{String,Any}(
+            "kind" => "SingleCut", "params" => Dict{String,Any}()
+        )
+        @test_throws r"policy scaling - Kind \(SingleCut\) is not a" Engines.SDDPPolicyTaskDefinition(
+            d
+        )
+    end
+
+    @testset "scaling-non-dict-value" begin
+        d = deepcopy(SCALING_POLICY_DICT)
+        d["scaling"] = 1
+        @test_throws r"policy - Key 'scaling' .* can't be converted" Engines.SDDPPolicyTaskDefinition(
+            d
+        )
     end
 
     # SCALING CONFIG TESTS ---------------------------------------------------------------
@@ -149,7 +118,6 @@ using Graphs
     # COMPUTE SCALING FACTORS TESTS -----------------------------------------------------
 
     @testset "compute-scaling-factors-with-system" begin
-        # Build a minimal system for testing
         buses = System.Buses([System.Bus(1, "bus1", 50.0)])
         lines = System.Lines(System.Line[])
         hydros = System.Hydros(

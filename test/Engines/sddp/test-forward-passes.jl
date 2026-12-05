@@ -2,82 +2,100 @@ import SDDPlab: Engines
 
 using SDDP: SDDP
 
-DEFAULT_FORWARD_PASS_DICT = convert(Dict{String,Any}, Dict())
-REVISITING_FORWARD_PASS_DICT = convert(Dict{String,Any}, Dict("period" => 5))
-RISK_ADJUSTED_FORWARD_PASS_DICT = convert(Dict{String,Any}, Dict())
-REGULARIZED_FORWARD_PASS_DICT = convert(Dict{String,Any}, Dict("rho" => 0.1))
+DEFAULT_FORWARD_PASS_DICT = Dict{String,Any}()
+REVISITING_FORWARD_PASS_DICT = Dict{String,Any}("period" => 5)
+RISK_ADJUSTED_FORWARD_PASS_DICT = Dict{String,Any}()
+REGULARIZED_FORWARD_PASS_DICT = Dict{String,Any}("rho" => 0.1)
+FORWARD_PASS_POLICY_DICT = Dict{String,Any}(
+    "convergence" => Dict{String,Any}(
+        "min_iterations" => 10,
+        "max_iterations" => 128,
+        "stopping_criteria" => Dict{String,Any}(
+            "kind" => "IterationLimit",
+            "params" => Dict{String,Any}("num_iterations" => 128),
+        ),
+    ),
+    "risk_measure" =>
+        Dict{String,Any}("kind" => "Expectation", "params" => Dict{String,Any}()),
+    "parallel_scheme" =>
+        Dict{String,Any}("kind" => "Serial", "params" => Dict{String,Any}()),
+)
 
 @testset "engines-sddp-forward-passes" begin
     @testset "default-forward-pass-valid" begin
-        d, e = __renew(DEFAULT_FORWARD_PASS_DICT)
-        result = Engines.DefaultForwardPassStrategy(d, e)
-        @test typeof(result) === Engines.DefaultForwardPassStrategy
-        @test length(e) == 0
+        result = Engines.DefaultForwardPassStrategy(deepcopy(DEFAULT_FORWARD_PASS_DICT))
+        @test result isa Engines.DefaultForwardPassStrategy
     end
 
     @testset "revisiting-forward-pass-valid" begin
-        d, e = __renew(REVISITING_FORWARD_PASS_DICT)
-        result = Engines.RevisitingForwardPassStrategy(d, e)
-        @test typeof(result) === Engines.RevisitingForwardPassStrategy
+        result = Engines.RevisitingForwardPassStrategy(
+            deepcopy(REVISITING_FORWARD_PASS_DICT)
+        )
+        @test result isa Engines.RevisitingForwardPassStrategy
         @test result.period == 5
-        @test length(e) == 0
     end
 
     @testset "revisiting-forward-pass-invalid-period-zero" begin
-        d, e = __renew(REVISITING_FORWARD_PASS_DICT)
-        d = __modif_key(d, "period", 0)
-        @test Engines.RevisitingForwardPassStrategy(d, e) === nothing
-        @test length(e) > 0
+        d = deepcopy(REVISITING_FORWARD_PASS_DICT)
+        d["period"] = 0
+        @test_throws r"RevisitingForwardPassStrategy - period \(0\) must be positive" Engines.RevisitingForwardPassStrategy(
+            d
+        )
     end
 
     @testset "revisiting-forward-pass-invalid-period-negative" begin
-        d, e = __renew(REVISITING_FORWARD_PASS_DICT)
-        d = __modif_key(d, "period", -3)
-        @test Engines.RevisitingForwardPassStrategy(d, e) === nothing
-        @test length(e) > 0
+        d = deepcopy(REVISITING_FORWARD_PASS_DICT)
+        d["period"] = -3
+        @test_throws r"RevisitingForwardPassStrategy - period \(-3\) must be positive" Engines.RevisitingForwardPassStrategy(
+            d
+        )
     end
 
     @testset "revisiting-forward-pass-missing-period" begin
-        d = convert(Dict{String,Any}, Dict())
-        e = CompositeException()
-        @test Engines.RevisitingForwardPassStrategy(d, e) === nothing
-        @test length(e) > 0
+        d = deepcopy(REVISITING_FORWARD_PASS_DICT)
+        delete!(d, "period")
+        @test_throws r"RevisitingForwardPassStrategy - key 'period' not found" Engines.RevisitingForwardPassStrategy(
+            d
+        )
     end
 
     @testset "risk-adjusted-forward-pass-valid" begin
-        d, e = __renew(RISK_ADJUSTED_FORWARD_PASS_DICT)
-        result = Engines.RiskAdjustedForwardPassStrategy(d, e)
-        @test typeof(result) === Engines.RiskAdjustedForwardPassStrategy
-        @test length(e) == 0
+        result = Engines.RiskAdjustedForwardPassStrategy(
+            deepcopy(RISK_ADJUSTED_FORWARD_PASS_DICT)
+        )
+        @test result isa Engines.RiskAdjustedForwardPassStrategy
     end
 
     @testset "regularized-forward-pass-valid" begin
-        d, e = __renew(REGULARIZED_FORWARD_PASS_DICT)
-        result = Engines.RegularizedForwardPassStrategy(d, e)
-        @test typeof(result) === Engines.RegularizedForwardPassStrategy
+        result = Engines.RegularizedForwardPassStrategy(
+            deepcopy(REGULARIZED_FORWARD_PASS_DICT)
+        )
+        @test result isa Engines.RegularizedForwardPassStrategy
         @test result.rho == 0.1
-        @test length(e) == 0
     end
 
     @testset "regularized-forward-pass-invalid-rho-zero" begin
-        d, e = __renew(REGULARIZED_FORWARD_PASS_DICT)
-        d = __modif_key(d, "rho", 0)
-        @test Engines.RegularizedForwardPassStrategy(d, e) === nothing
-        @test length(e) > 0
+        d = deepcopy(REGULARIZED_FORWARD_PASS_DICT)
+        d["rho"] = 0
+        @test_throws r"RegularizedForwardPassStrategy - rho \(0\) must be positive" Engines.RegularizedForwardPassStrategy(
+            d
+        )
     end
 
     @testset "regularized-forward-pass-invalid-rho-negative" begin
-        d, e = __renew(REGULARIZED_FORWARD_PASS_DICT)
-        d = __modif_key(d, "rho", -0.5)
-        @test Engines.RegularizedForwardPassStrategy(d, e) === nothing
-        @test length(e) > 0
+        d = deepcopy(REGULARIZED_FORWARD_PASS_DICT)
+        d["rho"] = -0.5
+        @test_throws r"RegularizedForwardPassStrategy - rho \(-0\.5\) must be positive" Engines.RegularizedForwardPassStrategy(
+            d
+        )
     end
 
     @testset "regularized-forward-pass-missing-rho" begin
-        d = convert(Dict{String,Any}, Dict())
-        e = CompositeException()
-        @test Engines.RegularizedForwardPassStrategy(d, e) === nothing
-        @test length(e) > 0
+        d = deepcopy(REGULARIZED_FORWARD_PASS_DICT)
+        delete!(d, "rho")
+        @test_throws r"RegularizedForwardPassStrategy - key 'rho' not found" Engines.RegularizedForwardPassStrategy(
+            d
+        )
     end
 
     @testset "generate-forward-pass-default" begin
@@ -106,150 +124,88 @@ REGULARIZED_FORWARD_PASS_DICT = convert(Dict{String,Any}, Dict("rho" => 0.1))
     end
 
     @testset "forward-pass-kind-factory-default" begin
-        d = Dict{String,Any}(
-            "convergence" => Dict{String,Any}(
-                "min_iterations" => 10,
-                "max_iterations" => 128,
-                "stopping_criteria" => Dict{String,Any}(
-                    "kind" => "IterationLimit",
-                    "params" => Dict{String,Any}("num_iterations" => 128),
-                ),
-            ),
-            "risk_measure" =>
-                Dict{String,Any}("kind" => "Expectation", "params" => Dict{String,Any}()),
-            "parallel_scheme" =>
-                Dict{String,Any}("kind" => "Serial", "params" => Dict{String,Any}()),
-            "forward_pass" => Dict{String,Any}(
-                "kind" => "DefaultForwardPassStrategy", "params" => Dict{String,Any}()
-            ),
+        d = deepcopy(FORWARD_PASS_POLICY_DICT)
+        d["forward_pass"] = Dict{String,Any}(
+            "kind" => "DefaultForwardPassStrategy", "params" => Dict{String,Any}()
         )
-        e = CompositeException()
-        result = Engines.SDDPPolicyTaskDefinition(d, e)
-        @test result !== nothing
-        @test typeof(result) === Engines.SDDPPolicyTaskDefinition
-        @test typeof(result.forward_pass) === Engines.DefaultForwardPassStrategy
+        result = Engines.SDDPPolicyTaskDefinition(d)
+        @test result isa Engines.SDDPPolicyTaskDefinition
+        @test result.forward_pass isa Engines.DefaultForwardPassStrategy
     end
 
     @testset "forward-pass-kind-factory-revisiting" begin
-        d = Dict{String,Any}(
-            "convergence" => Dict{String,Any}(
-                "min_iterations" => 10,
-                "max_iterations" => 128,
-                "stopping_criteria" => Dict{String,Any}(
-                    "kind" => "IterationLimit",
-                    "params" => Dict{String,Any}("num_iterations" => 128),
-                ),
-            ),
-            "risk_measure" =>
-                Dict{String,Any}("kind" => "Expectation", "params" => Dict{String,Any}()),
-            "parallel_scheme" =>
-                Dict{String,Any}("kind" => "Serial", "params" => Dict{String,Any}()),
-            "forward_pass" => Dict{String,Any}(
-                "kind" => "RevisitingForwardPassStrategy",
-                "params" => Dict{String,Any}("period" => 10),
-            ),
+        d = deepcopy(FORWARD_PASS_POLICY_DICT)
+        d["forward_pass"] = Dict{String,Any}(
+            "kind" => "RevisitingForwardPassStrategy",
+            "params" => Dict{String,Any}("period" => 10),
         )
-        e = CompositeException()
-        result = Engines.SDDPPolicyTaskDefinition(d, e)
-        @test result !== nothing
-        @test typeof(result.forward_pass) === Engines.RevisitingForwardPassStrategy
+        result = Engines.SDDPPolicyTaskDefinition(d)
+        @test result.forward_pass isa Engines.RevisitingForwardPassStrategy
         @test result.forward_pass.period == 10
     end
 
     @testset "forward-pass-kind-factory-risk-adjusted" begin
-        d = Dict{String,Any}(
-            "convergence" => Dict{String,Any}(
-                "min_iterations" => 10,
-                "max_iterations" => 128,
-                "stopping_criteria" => Dict{String,Any}(
-                    "kind" => "IterationLimit",
-                    "params" => Dict{String,Any}("num_iterations" => 128),
-                ),
-            ),
-            "risk_measure" =>
-                Dict{String,Any}("kind" => "Expectation", "params" => Dict{String,Any}()),
-            "parallel_scheme" =>
-                Dict{String,Any}("kind" => "Serial", "params" => Dict{String,Any}()),
-            "forward_pass" => Dict{String,Any}(
-                "kind" => "RiskAdjustedForwardPassStrategy",
-                "params" => Dict{String,Any}(),
-            ),
+        d = deepcopy(FORWARD_PASS_POLICY_DICT)
+        d["forward_pass"] = Dict{String,Any}(
+            "kind" => "RiskAdjustedForwardPassStrategy", "params" => Dict{String,Any}()
         )
-        e = CompositeException()
-        result = Engines.SDDPPolicyTaskDefinition(d, e)
-        @test result !== nothing
-        @test typeof(result.forward_pass) === Engines.RiskAdjustedForwardPassStrategy
+        result = Engines.SDDPPolicyTaskDefinition(d)
+        @test result.forward_pass isa Engines.RiskAdjustedForwardPassStrategy
     end
 
     @testset "forward-pass-kind-factory-regularized" begin
-        d = Dict{String,Any}(
-            "convergence" => Dict{String,Any}(
-                "min_iterations" => 10,
-                "max_iterations" => 128,
-                "stopping_criteria" => Dict{String,Any}(
-                    "kind" => "IterationLimit",
-                    "params" => Dict{String,Any}("num_iterations" => 128),
-                ),
-            ),
-            "risk_measure" =>
-                Dict{String,Any}("kind" => "Expectation", "params" => Dict{String,Any}()),
-            "parallel_scheme" =>
-                Dict{String,Any}("kind" => "Serial", "params" => Dict{String,Any}()),
-            "forward_pass" => Dict{String,Any}(
-                "kind" => "RegularizedForwardPassStrategy",
-                "params" => Dict{String,Any}("rho" => 0.25),
-            ),
+        d = deepcopy(FORWARD_PASS_POLICY_DICT)
+        d["forward_pass"] = Dict{String,Any}(
+            "kind" => "RegularizedForwardPassStrategy",
+            "params" => Dict{String,Any}("rho" => 0.25),
         )
-        e = CompositeException()
-        result = Engines.SDDPPolicyTaskDefinition(d, e)
-        @test result !== nothing
-        @test typeof(result.forward_pass) === Engines.RegularizedForwardPassStrategy
+        result = Engines.SDDPPolicyTaskDefinition(d)
+        @test result.forward_pass isa Engines.RegularizedForwardPassStrategy
         @test result.forward_pass.rho == 0.25
     end
 
     @testset "forward-pass-backward-compat-policy" begin
-        d = Dict{String,Any}(
-            "convergence" => Dict{String,Any}(
-                "min_iterations" => 10,
-                "max_iterations" => 128,
-                "stopping_criteria" => Dict{String,Any}(
-                    "kind" => "IterationLimit",
-                    "params" => Dict{String,Any}("num_iterations" => 128),
-                ),
-            ),
-            "risk_measure" =>
-                Dict{String,Any}("kind" => "Expectation", "params" => Dict{String,Any}()),
-            "parallel_scheme" =>
-                Dict{String,Any}("kind" => "Serial", "params" => Dict{String,Any}()),
-        )
-        e = CompositeException()
-        result = Engines.SDDPPolicyTaskDefinition(d, e)
-        @test result !== nothing
-        @test typeof(result) === Engines.SDDPPolicyTaskDefinition
-        @test typeof(result.forward_pass) === Engines.DefaultForwardPassStrategy
+        result = Engines.SDDPPolicyTaskDefinition(deepcopy(FORWARD_PASS_POLICY_DICT))
+        @test result isa Engines.SDDPPolicyTaskDefinition
+        @test result.forward_pass isa Engines.DefaultForwardPassStrategy
     end
 
     @testset "forward-pass-invalid-kind" begin
-        d = Dict{String,Any}(
-            "convergence" => Dict{String,Any}(
-                "min_iterations" => 10,
-                "max_iterations" => 128,
-                "stopping_criteria" => Dict{String,Any}(
-                    "kind" => "IterationLimit",
-                    "params" => Dict{String,Any}("num_iterations" => 128),
-                ),
-            ),
-            "risk_measure" =>
-                Dict{String,Any}("kind" => "Expectation", "params" => Dict{String,Any}()),
-            "parallel_scheme" =>
-                Dict{String,Any}("kind" => "Serial", "params" => Dict{String,Any}()),
-            "forward_pass" => Dict{String,Any}(
-                "kind" => "NonExistentForwardPass", "params" => Dict{String,Any}()
-            ),
+        d = deepcopy(FORWARD_PASS_POLICY_DICT)
+        d["forward_pass"] = Dict{String,Any}(
+            "kind" => "NonExistentForwardPass", "params" => Dict{String,Any}()
         )
-        e = CompositeException()
-        result = Engines.SDDPPolicyTaskDefinition(d, e)
-        @test result === nothing
-        @test length(e) > 0
+        @test_throws r"policy forward_pass - Kind \(NonExistentForwardPass\) not recognized" Engines.SDDPPolicyTaskDefinition(
+            d
+        )
+    end
+
+    @testset "forward-pass-wrong-slot-kind" begin
+        d = deepcopy(FORWARD_PASS_POLICY_DICT)
+        d["forward_pass"] = Dict{String,Any}(
+            "kind" => "SingleCut", "params" => Dict{String,Any}()
+        )
+        @test_throws r"policy forward_pass - Kind \(SingleCut\) is not a" Engines.SDDPPolicyTaskDefinition(
+            d
+        )
+    end
+
+    @testset "forward-pass-non-dict-value" begin
+        d = deepcopy(FORWARD_PASS_POLICY_DICT)
+        d["forward_pass"] = 1
+        @test_throws r"policy - Key 'forward_pass' .* can't be converted" Engines.SDDPPolicyTaskDefinition(
+            d
+        )
+    end
+
+    @testset "forward-pass-invalid-params-keep-kind-label" begin
+        d = deepcopy(FORWARD_PASS_POLICY_DICT)
+        d["forward_pass"] = Dict{String,Any}(
+            "kind" => "RevisitingForwardPassStrategy",
+            "params" => Dict{String,Any}("period" => 0),
+        )
+        @test_throws r"RevisitingForwardPassStrategy - period \(0\) must be positive" Engines.SDDPPolicyTaskDefinition(
+            d
+        )
     end
 end

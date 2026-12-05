@@ -2,92 +2,69 @@ import SDDPlab: Engines
 using HiGHS: HiGHS
 import MathOptInterface as MOI
 
+SOLVER_CONFIG_DICT = Dict{String,Any}(
+    "name" => "HiGHS", "attributes" => Dict{String,Any}("output_flag" => false)
+)
+SOLVER_ENGINE_PARAMS = Dict{String,Any}(
+    "policy" => Dict{String,Any}(
+        "convergence" => Dict{String,Any}(
+            "min_iterations" => 10,
+            "max_iterations" => 128,
+            "stopping_criteria" => Dict{String,Any}(
+                "kind" => "IterationLimit",
+                "params" => Dict{String,Any}("num_iterations" => 128),
+            ),
+        ),
+        "risk_measure" =>
+            Dict{String,Any}("kind" => "Expectation", "params" => Dict{String,Any}()),
+        "parallel_scheme" =>
+            Dict{String,Any}("kind" => "Serial", "params" => Dict{String,Any}()),
+    ),
+    "simulation" => Dict{String,Any}(
+        "num_simulated_series" => 100,
+        "parallel_scheme" =>
+            Dict{String,Any}("kind" => "Serial", "params" => Dict{String,Any}()),
+    ),
+)
+
 @testset "engines-sddp-solver" begin
     # -----------------------------------------------------------------------
     # SolverConfig JSONC parsing
     # -----------------------------------------------------------------------
     @testset "solver-config-valid-name-and-attributes" begin
-        d = Dict{String,Any}(
-            "name" => "HiGHS", "attributes" => Dict{String,Any}("output_flag" => false)
-        )
-        e = CompositeException()
-        result = Engines.SolverConfig(d, e)
-        @test result !== nothing
-        @test length(e) == 0
+        result = Engines.SolverConfig(deepcopy(SOLVER_CONFIG_DICT))
+        @test result isa Engines.SolverConfig
         @test result.solver_name == "HiGHS"
         @test result.attributes == Dict{String,Any}("output_flag" => false)
     end
 
     @testset "solver-config-valid-name-only-no-attributes" begin
-        d = Dict{String,Any}("name" => "HiGHS")
-        e = CompositeException()
-        result = Engines.SolverConfig(d, e)
-        @test result !== nothing
-        @test length(e) == 0
+        d = deepcopy(SOLVER_CONFIG_DICT)
+        delete!(d, "attributes")
+        result = Engines.SolverConfig(d)
+        @test result isa Engines.SolverConfig
         @test result.solver_name == "HiGHS"
         @test result.attributes == Dict{String,Any}()
     end
 
     @testset "solver-config-missing-name-rejected" begin
-        d = Dict{String,Any}("attributes" => Dict{String,Any}())
-        e = CompositeException()
-        result = Engines.SolverConfig(d, e)
-        @test result === nothing
-        @test length(e) > 0
+        d = deepcopy(SOLVER_CONFIG_DICT)
+        delete!(d, "name")
+        @test_throws r"SolverConfig - key 'name' not found" Engines.SolverConfig(d)
     end
 
     @testset "solver-config-empty-name-rejected" begin
-        d = Dict{String,Any}("name" => "")
-        e = CompositeException()
-        result = Engines.SolverConfig(d, e)
-        @test result === nothing
-        @test length(e) > 0
+        d = deepcopy(SOLVER_CONFIG_DICT)
+        d["name"] = ""
+        @test_throws r"SolverConfig - name \(\) must be non-empty" Engines.SolverConfig(d)
     end
 
     @testset "solver-config-invalid-attributes-type-rejected" begin
-        d = Dict{String,Any}("name" => "HiGHS", "attributes" => "not_a_dict")
-        e = CompositeException()
-        result = Engines.SolverConfig(d, e)
-        @test result === nothing
-        @test length(e) > 0
-    end
-
-    # -----------------------------------------------------------------------
-    # __build_solver! with optional key
-    # -----------------------------------------------------------------------
-    @testset "build-solver-missing-key-defaults" begin
-        d = Dict{String,Any}()
-        e = CompositeException()
-        result = Engines.__build_solver!(d, e)
-        @test result == true
-        @test length(e) == 0
-        @test d["solver"] isa Engines.SolverConfig
-        @test d["solver"].solver_name == "HiGHS"
-        @test d["solver"].attributes == Dict{String,Any}()
-    end
-
-    @testset "build-solver-valid-dict" begin
-        d = Dict{String,Any}(
-            "solver" => Dict{String,Any}(
-                "name" => "HiGHS",
-                "attributes" => Dict{String,Any}("output_flag" => false),
-            ),
+        d = deepcopy(SOLVER_CONFIG_DICT)
+        d["attributes"] = "not_a_dict"
+        @test_throws r"SolverConfig - Key 'attributes' \(not_a_dict\) can't be converted" Engines.SolverConfig(
+            d
         )
-        e = CompositeException()
-        result = Engines.__build_solver!(d, e)
-        @test result == true
-        @test length(e) == 0
-        @test d["solver"] isa Engines.SolverConfig
-        @test d["solver"].solver_name == "HiGHS"
-        @test d["solver"].attributes == Dict{String,Any}("output_flag" => false)
-    end
-
-    @testset "build-solver-invalid-type" begin
-        d = Dict{String,Any}("solver" => "not_a_dict")
-        e = CompositeException()
-        result = Engines.__build_solver!(d, e)
-        @test result == false
-        @test length(e) > 0
     end
 
     # -----------------------------------------------------------------------
@@ -112,81 +89,40 @@ import MathOptInterface as MOI
 
     @testset "create-optimizer-unsupported-solver" begin
         config = Engines.SolverConfig("UnknownSolver", Dict{String,Any}())
-        @test_throws ErrorException Engines.create_optimizer(config)
-        try
-            Engines.create_optimizer(config)
-        catch ex
-            @test occursin("Unsupported solver", ex.msg)
-            @test occursin("UnknownSolver", ex.msg)
-        end
+        @test_throws r"Unsupported solver: UnknownSolver\. Supported solvers: HiGHS, GLPK" Engines.create_optimizer(
+            config
+        )
     end
 
     # -----------------------------------------------------------------------
     # SDDPEngine construction with and without solver key (dict-based)
     # -----------------------------------------------------------------------
     @testset "sddp-engine-without-solver-key-defaults" begin
-        policy_dict = Dict{String,Any}(
-            "convergence" => Dict{String,Any}(
-                "min_iterations" => 10,
-                "max_iterations" => 128,
-                "stopping_criteria" => Dict{String,Any}(
-                    "kind" => "IterationLimit",
-                    "params" => Dict{String,Any}("num_iterations" => 128),
-                ),
-            ),
-            "risk_measure" =>
-                Dict{String,Any}("kind" => "Expectation", "params" => Dict{String,Any}()),
-            "parallel_scheme" =>
-                Dict{String,Any}("kind" => "Serial", "params" => Dict{String,Any}()),
-        )
-        simulation_dict = Dict{String,Any}(
-            "num_simulated_series" => 100,
-            "parallel_scheme" =>
-                Dict{String,Any}("kind" => "Serial", "params" => Dict{String,Any}()),
-        )
-        params = Dict{String,Any}("policy" => policy_dict, "simulation" => simulation_dict)
-        e = CompositeException()
-        result = Engines.SDDPEngine(params, e)
-        @test result !== nothing
-        @test length(e) == 0
+        result = Engines.SDDPEngine(deepcopy(SOLVER_ENGINE_PARAMS))
         @test result.solver.solver_name == "HiGHS"
         @test result.solver.attributes == Dict{String,Any}()
     end
 
     @testset "sddp-engine-with-solver-key" begin
-        policy_dict = Dict{String,Any}(
-            "convergence" => Dict{String,Any}(
-                "min_iterations" => 10,
-                "max_iterations" => 128,
-                "stopping_criteria" => Dict{String,Any}(
-                    "kind" => "IterationLimit",
-                    "params" => Dict{String,Any}("num_iterations" => 128),
-                ),
-            ),
-            "risk_measure" =>
-                Dict{String,Any}("kind" => "Expectation", "params" => Dict{String,Any}()),
-            "parallel_scheme" =>
-                Dict{String,Any}("kind" => "Serial", "params" => Dict{String,Any}()),
-        )
-        simulation_dict = Dict{String,Any}(
-            "num_simulated_series" => 100,
-            "parallel_scheme" =>
-                Dict{String,Any}("kind" => "Serial", "params" => Dict{String,Any}()),
-        )
-        solver_dict = Dict{String,Any}(
-            "name" => "HiGHS", "attributes" => Dict{String,Any}("output_flag" => false)
-        )
-        params = Dict{String,Any}(
-            "policy" => policy_dict,
-            "simulation" => simulation_dict,
-            "solver" => solver_dict,
-        )
-        e = CompositeException()
-        result = Engines.SDDPEngine(params, e)
-        @test result !== nothing
-        @test length(e) == 0
+        params = deepcopy(SOLVER_ENGINE_PARAMS)
+        params["solver"] = deepcopy(SOLVER_CONFIG_DICT)
+        result = Engines.SDDPEngine(params)
         @test result.solver.solver_name == "HiGHS"
         @test result.solver.attributes == Dict{String,Any}("output_flag" => false)
+    end
+
+    @testset "sddp-engine-solver-not-a-dict" begin
+        params = deepcopy(SOLVER_ENGINE_PARAMS)
+        params["solver"] = "not_a_dict"
+        @test_throws r"SDDPEngine - Key 'solver' .* can't be converted" Engines.SDDPEngine(
+            params
+        )
+    end
+
+    @testset "sddp-engine-solver-malformed-content" begin
+        params = deepcopy(SOLVER_ENGINE_PARAMS)
+        params["solver"] = Dict{String,Any}("attributes" => Dict{String,Any}())
+        @test_throws r"SolverConfig - key 'name' not found" Engines.SDDPEngine(params)
     end
 
     # -----------------------------------------------------------------------

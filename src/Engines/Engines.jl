@@ -1023,7 +1023,6 @@ function get_simulation_definition(e::Engine)::SimulationTaskDefinition end
 
 include("sddp.jl")
 include("input.jl")
-include("input-validators.jl")
 
 export SDDPEngine,
     SDDPPolicyTaskDefinition,
@@ -1041,7 +1040,6 @@ export SDDPEngine,
     OutOfSampleValidation,
     SDDPValidationTaskArtifact,
     DebugConfig,
-    __build_engine!,
     build,
     train,
     save_policy,

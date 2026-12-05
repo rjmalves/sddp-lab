@@ -1,8 +1,6 @@
 import SDDPlab: Engines
 
-using Dates
-
-DICT = Dict{String,Any}(
+CONVERGENCE_DICT = Dict{String,Any}(
     "min_iterations" => 10,
     "max_iterations" => 100,
     "stopping_criteria" => Dict{String,Any}(
@@ -11,10 +9,10 @@ DICT = Dict{String,Any}(
     ),
 )
 
-DICT_MULTI = Dict{String,Any}(
+CONVERGENCE_MULTI_DICT = Dict{String,Any}(
     "min_iterations" => 10,
     "max_iterations" => 100,
-    "stopping_criteria" => [
+    "stopping_criteria" => Any[
         Dict{String,Any}(
             "kind" => "IterationLimit",
             "params" => Dict{String,Any}("num_iterations" => 50),
@@ -26,13 +24,13 @@ DICT_MULTI = Dict{String,Any}(
     ],
 )
 
-DICT_WITH_CHAIN = Dict{String,Any}(
+CONVERGENCE_CHAIN_DICT = Dict{String,Any}(
     "min_iterations" => 10,
     "max_iterations" => 200,
     "stopping_criteria" => Dict{String,Any}(
         "kind" => "StoppingChain",
         "params" => Dict{String,Any}(
-            "rules" => [
+            "rules" => Any[
                 Dict{String,Any}(
                     "kind" => "IterationLimit",
                     "params" => Dict{String,Any}("num_iterations" => 100),
@@ -50,131 +48,147 @@ DICT_WITH_CHAIN = Dict{String,Any}(
 
 @testset "engines-sddp-convergence" begin
     @testset "convergence-valid" begin
-        d, e = __renew(DICT)
-        @test typeof(Engines.Convergence(d, e)) === Engines.Convergence
+        c = Engines.Convergence(deepcopy(CONVERGENCE_DICT))
+        @test c isa Engines.Convergence
+        @test c.min_iterations == 10
+        @test c.max_iterations == 100
     end
 
     @testset "convergence-invalid-min_iterations" begin
-        d, e = __renew(DICT)
-        d = __modif_key(d, "min_iterations", -10)
-        @test Engines.Convergence(d, e) === nothing
+        d = deepcopy(CONVERGENCE_DICT)
+        d["min_iterations"] = -10
+        @test_throws r"Convergence - min_iterations \(-10\) must be positive" Engines.Convergence(
+            d
+        )
     end
 
     @testset "convergence-invalid-max_iterations" begin
-        d, e = __renew(DICT)
-        d = __modif_key(d, "min_iterations", -10)
-        d = __modif_key(d, "max_iterations", -5)
-        @test Engines.Convergence(d, e) === nothing
+        d = deepcopy(CONVERGENCE_DICT)
+        d["max_iterations"] = -5
+        @test_throws r"Convergence - max_iterations \(-5\) must be positive" Engines.Convergence(
+            d
+        )
     end
 
-    @testset "convergence-invalid-iterations" begin
-        d, e = __renew(DICT)
-        d = __modif_key(d, "max_iterations", 1)
-        @test Engines.Convergence(d, e) === nothing
+    @testset "convergence-max-below-min-iterations" begin
+        d = deepcopy(CONVERGENCE_DICT)
+        d["max_iterations"] = 5
+        @test_throws r"Convergence - max_iterations \(5\) must be >= min_iterations \(10\)" Engines.Convergence(
+            d
+        )
     end
 
     @testset "convergence-invalid-stopping_criteria" begin
-        d, e = __renew(DICT)
-        d = __modif_key(
-            d,
-            "stopping_criteria",
-            Dict(
-                "kind" => "LowerBoundStability",
-                "params" => Dict("threshold" => -0.05, "num_iterations" => 5),
-            ),
+        d = deepcopy(CONVERGENCE_DICT)
+        d["stopping_criteria"] = Dict{String,Any}(
+            "kind" => "LowerBoundStability",
+            "params" => Dict{String,Any}("threshold" => -0.05, "num_iterations" => 5),
         )
-        @test Engines.Convergence(d, e) === nothing
+        @test_throws r"LowerBoundStability - threshold \(-0\.05\) must be in" Engines.Convergence(
+            d
+        )
     end
 
     @testset "convergence-missing-stopping-criteria" begin
-        d, e = __renew(DICT)
+        d = deepcopy(CONVERGENCE_DICT)
         delete!(d, "stopping_criteria")
-        @test Engines.Convergence(d, e) === nothing
-        @test length(e) > 0
+        @test_throws r"Convergence - key 'stopping_criteria' not found" Engines.Convergence(
+            d
+        )
     end
 
     @testset "convergence-unrecognized-stopping-criteria-kind" begin
-        d, e = __renew(DICT)
-        d = __modif_key(
-            d,
-            "stopping_criteria",
-            Dict("kind" => "UnknownCriteria", "params" => Dict{String,Any}()),
+        d = deepcopy(CONVERGENCE_DICT)
+        d["stopping_criteria"] = Dict{String,Any}(
+            "kind" => "UnknownCriteria", "params" => Dict{String,Any}()
         )
-        @test Engines.Convergence(d, e) === nothing
-        @test length(e) > 0
+        @test_throws r"stopping_criteria - Kind \(UnknownCriteria\) not recognized" Engines.Convergence(
+            d
+        )
+    end
+
+    @testset "convergence-wrong-slot-kind-single" begin
+        d = deepcopy(CONVERGENCE_DICT)
+        d["stopping_criteria"] = Dict{String,Any}(
+            "kind" => "CVaR", "params" => Dict{String,Any}("alpha" => 0.2, "lambda" => 0.5)
+        )
+        @test_throws r"stopping_criteria - Kind \(CVaR\) is not a" Engines.Convergence(d)
+    end
+
+    @testset "convergence-wrong-slot-kind-in-vector" begin
+        d = deepcopy(CONVERGENCE_MULTI_DICT)
+        d["stopping_criteria"][2] = Dict{String,Any}(
+            "kind" => "CVaR", "params" => Dict{String,Any}("alpha" => 0.2, "lambda" => 0.5)
+        )
+        @test_throws r"stopping_criteria\[2\] - Kind \(CVaR\) is not a" Engines.Convergence(
+            d
+        )
     end
 
     @testset "convergence-equal-min-max-iterations" begin
-        d, e = __renew(DICT)
-        d = __modif_key(d, "min_iterations", 50)
-        d = __modif_key(d, "max_iterations", 50)
-        conv = Engines.Convergence(d, e)
-        @test typeof(conv) === Engines.Convergence
+        d = deepcopy(CONVERGENCE_DICT)
+        d["min_iterations"] = 50
+        d["max_iterations"] = 50
+        c = Engines.Convergence(d)
+        @test c isa Engines.Convergence
+        @test c.min_iterations == c.max_iterations == 50
     end
 
     @testset "convergence-single-stopping-criteria-is-vector" begin
-        d = deepcopy(DICT)
-        e = CompositeException()
-        conv = Engines.Convergence(d, e)
-        @test typeof(conv) === Engines.Convergence
-        sc = Engines.get_stopping_criteria(conv)
-        @test sc isa Vector{Engines.StoppingCriteria}
-        @test length(sc) == 1
-        @test typeof(sc[1]) === Engines.LowerBoundStability
+        c = Engines.Convergence(deepcopy(CONVERGENCE_DICT))
+        @test c.stopping_criteria isa Vector{Engines.StoppingCriteria}
+        @test length(c.stopping_criteria) == 1
+        @test c.stopping_criteria[1] isa Engines.LowerBoundStability
     end
 
     @testset "convergence-multiple-stopping-criteria" begin
-        d = deepcopy(DICT_MULTI)
-        e = CompositeException()
-        conv = Engines.Convergence(d, e)
-        @test typeof(conv) === Engines.Convergence
-        sc = Engines.get_stopping_criteria(conv)
-        @test sc isa Vector{Engines.StoppingCriteria}
-        @test length(sc) == 2
-        @test typeof(sc[1]) === Engines.IterationLimit
-        @test typeof(sc[2]) === Engines.LowerBoundStability
+        c = Engines.Convergence(deepcopy(CONVERGENCE_MULTI_DICT))
+        @test c.stopping_criteria isa Vector{Engines.StoppingCriteria}
+        @test length(c.stopping_criteria) == 2
+        @test c.stopping_criteria[1] isa Engines.IterationLimit
+        @test c.stopping_criteria[2] isa Engines.LowerBoundStability
     end
 
     @testset "convergence-with-stopping-chain" begin
-        d = deepcopy(DICT_WITH_CHAIN)
-        e = CompositeException()
-        conv = Engines.Convergence(d, e)
-        @test typeof(conv) === Engines.Convergence
-        sc = Engines.get_stopping_criteria(conv)
-        @test sc isa Vector{Engines.StoppingCriteria}
-        @test length(sc) == 1
-        @test typeof(sc[1]) === Engines.StoppingChain
-        chain = sc[1]::Engines.StoppingChain
+        c = Engines.Convergence(deepcopy(CONVERGENCE_CHAIN_DICT))
+        @test c.stopping_criteria isa Vector{Engines.StoppingCriteria}
+        @test length(c.stopping_criteria) == 1
+        @test c.stopping_criteria[1] isa Engines.StoppingChain
+        chain = c.stopping_criteria[1]
         @test length(chain.rules) == 2
-        @test typeof(chain.rules[1]) === Engines.IterationLimit
-        @test typeof(chain.rules[2]) === Engines.LowerBoundStability
+        @test chain.rules[1] isa Engines.IterationLimit
+        @test chain.rules[2] isa Engines.LowerBoundStability
     end
 
     @testset "convergence-multiple-criteria-invalid-inner" begin
-        d = Dict{String,Any}(
-            "min_iterations" => 10,
-            "max_iterations" => 100,
-            "stopping_criteria" => [
-                Dict{String,Any}(
-                    "kind" => "IterationLimit",
-                    "params" => Dict{String,Any}("num_iterations" => 0),
-                ),
-                Dict{String,Any}(
-                    "kind" => "TimeLimit",
-                    "params" => Dict{String,Any}("time_seconds" => 60),
-                ),
-            ],
+        d = deepcopy(CONVERGENCE_MULTI_DICT)
+        d["stopping_criteria"][1]["params"]["num_iterations"] = 0
+        @test_throws r"IterationLimit - num_iterations \(0\) must be positive" Engines.Convergence(
+            d
         )
-        e = CompositeException()
-        @test Engines.Convergence(d, e) === nothing
     end
 
     @testset "convergence-empty-stopping-criteria-array" begin
-        d = Dict{String,Any}(
-            "min_iterations" => 10, "max_iterations" => 100, "stopping_criteria" => Any[]
+        d = deepcopy(CONVERGENCE_DICT)
+        d["stopping_criteria"] = Any[]
+        @test_throws r"Convergence - stopping_criteria .* must be non-empty" Engines.Convergence(
+            d
         )
-        e = CompositeException()
-        @test Engines.Convergence(d, e) === nothing
-        @test length(e) > 0
+    end
+
+    @testset "convergence-stopping-criteria-scalar" begin
+        d = deepcopy(CONVERGENCE_DICT)
+        d["stopping_criteria"] = 42
+        @test_throws r"Convergence - Key 'stopping_criteria' .* can't be converted" Engines.Convergence(
+            d
+        )
+    end
+
+    @testset "convergence-stopping-criteria-non-dict-item" begin
+        d = deepcopy(CONVERGENCE_DICT)
+        d["stopping_criteria"] = Any[1]
+        @test_throws r"Convergence - Key 'stopping_criteria' .* can't be converted" Engines.Convergence(
+            d
+        )
     end
 end

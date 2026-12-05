@@ -66,98 +66,95 @@ ENGINE_DICT_WITHOUT_VALIDATION = Dict{String,Any}(
     @testset "validation-constructor" begin
         @testset "valid-config" begin
             d = deepcopy(VALIDATION_DICT)
-            e = CompositeException()
-            result = Engines.OutOfSampleValidation(d, e)
-            @test result !== nothing
+            result = Engines.OutOfSampleValidation(d)
             @test result isa Engines.OutOfSampleValidation
             @test result.num_simulations == 50
             @test result.seed == 99999
             @test result.branchings == 20
             @test result.parallel_scheme isa Engines.Serial
-            @test length(e) == 0
         end
 
         @testset "missing-num-simulations" begin
             d = deepcopy(VALIDATION_DICT)
             delete!(d, "num_simulations")
-            e = CompositeException()
-            result = Engines.OutOfSampleValidation(d, e)
-            @test result === nothing
-            @test length(e) > 0
+            @test_throws r"validation - key 'num_simulations' not found" Engines.OutOfSampleValidation(
+                d
+            )
         end
 
         @testset "missing-seed" begin
             d = deepcopy(VALIDATION_DICT)
             delete!(d, "seed")
-            e = CompositeException()
-            result = Engines.OutOfSampleValidation(d, e)
-            @test result === nothing
-            @test length(e) > 0
+            @test_throws r"validation - key 'seed' not found" Engines.OutOfSampleValidation(
+                d
+            )
         end
 
         @testset "missing-branchings" begin
             d = deepcopy(VALIDATION_DICT)
             delete!(d, "branchings")
-            e = CompositeException()
-            result = Engines.OutOfSampleValidation(d, e)
-            @test result === nothing
-            @test length(e) > 0
+            @test_throws r"validation - key 'branchings' not found" Engines.OutOfSampleValidation(
+                d
+            )
         end
 
         @testset "invalid-num-simulations-zero" begin
             d = deepcopy(VALIDATION_DICT)
             d["num_simulations"] = 0
-            e = CompositeException()
-            result = Engines.OutOfSampleValidation(d, e)
-            @test result === nothing
-            @test length(e) > 0
+            @test_throws r"validation - num_simulations \(0\) must be positive" Engines.OutOfSampleValidation(
+                d
+            )
         end
 
         @testset "invalid-num-simulations-negative" begin
             d = deepcopy(VALIDATION_DICT)
             d["num_simulations"] = -1
-            e = CompositeException()
-            result = Engines.OutOfSampleValidation(d, e)
-            @test result === nothing
-            @test length(e) > 0
+            @test_throws r"validation - num_simulations \(-1\) must be positive" Engines.OutOfSampleValidation(
+                d
+            )
         end
 
         @testset "invalid-seed-zero" begin
             d = deepcopy(VALIDATION_DICT)
             d["seed"] = 0
-            e = CompositeException()
-            result = Engines.OutOfSampleValidation(d, e)
-            @test result === nothing
-            @test length(e) > 0
+            @test_throws r"validation - seed \(0\) must be positive" Engines.OutOfSampleValidation(
+                d
+            )
         end
 
         @testset "invalid-branchings-negative" begin
             d = deepcopy(VALIDATION_DICT)
             d["branchings"] = -5
-            e = CompositeException()
-            result = Engines.OutOfSampleValidation(d, e)
-            @test result === nothing
-            @test length(e) > 0
+            @test_throws r"validation - branchings \(-5\) must be positive" Engines.OutOfSampleValidation(
+                d
+            )
         end
 
         @testset "missing-parallel-scheme" begin
             d = deepcopy(VALIDATION_DICT)
             delete!(d, "parallel_scheme")
-            e = CompositeException()
-            result = Engines.OutOfSampleValidation(d, e)
-            # parallel_scheme is required
-            @test result === nothing
-            @test length(e) > 0
+            @test_throws r"validation - key 'parallel_scheme' not found" Engines.OutOfSampleValidation(
+                d
+            )
+        end
+
+        @testset "wrong-slot-parallel-scheme-kind" begin
+            d = deepcopy(VALIDATION_DICT)
+            d["parallel_scheme"] = Dict{String,Any}(
+                "kind" => "CVaR", "params" => Dict{String,Any}()
+            )
+            @test_throws r"validation parallel_scheme - Kind \(CVaR\) is not a" Engines.OutOfSampleValidation(
+                d
+            )
         end
     end
 
     @testset "engine-with-validation" begin
         @testset "engine-has-6-fields-with-validation" begin
             d = deepcopy(ENGINE_DICT_WITH_VALIDATION)
-            e = CompositeException()
-            Engines.__build_engine!(d, e)
-            @test length(e) == 0
-            engine = d["engine"]
+            engine = SDDPlab.Utils.__single_object_factory(
+                Engines, d["engine"], Engines.Engine; label = "engine"
+            )
             @test engine isa Engines.SDDPEngine
             @test engine.validation !== nothing
             @test engine.validation isa Engines.OutOfSampleValidation
@@ -168,10 +165,9 @@ ENGINE_DICT_WITHOUT_VALIDATION = Dict{String,Any}(
 
         @testset "engine-has-nothing-validation-without-key" begin
             d = deepcopy(ENGINE_DICT_WITHOUT_VALIDATION)
-            e = CompositeException()
-            Engines.__build_engine!(d, e)
-            @test length(e) == 0
-            engine = d["engine"]
+            engine = SDDPlab.Utils.__single_object_factory(
+                Engines, d["engine"], Engines.Engine; label = "engine"
+            )
             @test engine isa Engines.SDDPEngine
             @test engine.validation === nothing
         end
@@ -179,28 +175,26 @@ ENGINE_DICT_WITHOUT_VALIDATION = Dict{String,Any}(
         @testset "engine-invalid-validation-dict" begin
             d = deepcopy(ENGINE_DICT_WITH_VALIDATION)
             d["engine"]["params"]["validation"] = "not a dict"
-            e = CompositeException()
-            result = Engines.__build_engine!(d, e)
-            @test result == false
-            @test length(e) > 0
+            @test_throws r"SDDPEngine - Key 'validation' .* can't be converted" SDDPlab.Utils.__single_object_factory(
+                Engines, d["engine"], Engines.Engine; label = "engine"
+            )
         end
 
         @testset "engine-invalid-validation-fields" begin
             d = deepcopy(ENGINE_DICT_WITH_VALIDATION)
             d["engine"]["params"]["validation"]["num_simulations"] = -1
-            e = CompositeException()
-            result = Engines.__build_engine!(d, e)
-            @test result == false
-            @test length(e) > 0
+            @test_throws r"validation - num_simulations \(-1\) must be positive" SDDPlab.Utils.__single_object_factory(
+                Engines, d["engine"], Engines.Engine; label = "engine"
+            )
         end
     end
 
     @testset "get-validation-definition" begin
         @testset "with-validation" begin
             d = deepcopy(ENGINE_DICT_WITH_VALIDATION)
-            e = CompositeException()
-            Engines.__build_engine!(d, e)
-            engine = d["engine"]::Engines.SDDPEngine
+            engine = SDDPlab.Utils.__single_object_factory(
+                Engines, d["engine"], Engines.Engine; label = "engine"
+            )::Engines.SDDPEngine
             val = Engines.get_validation_definition(engine)
             @test val !== nothing
             @test val isa Engines.OutOfSampleValidation
@@ -208,9 +202,9 @@ ENGINE_DICT_WITHOUT_VALIDATION = Dict{String,Any}(
 
         @testset "without-validation" begin
             d = deepcopy(ENGINE_DICT_WITHOUT_VALIDATION)
-            e = CompositeException()
-            Engines.__build_engine!(d, e)
-            engine = d["engine"]::Engines.SDDPEngine
+            engine = SDDPlab.Utils.__single_object_factory(
+                Engines, d["engine"], Engines.Engine; label = "engine"
+            )::Engines.SDDPEngine
             val = Engines.get_validation_definition(engine)
             @test val === nothing
         end
@@ -492,10 +486,10 @@ ENGINE_DICT_WITHOUT_VALIDATION = Dict{String,Any}(
 
     @testset "study-api" begin
         @testset "validate-no-config-errors" begin
-            e = CompositeException()
             d = deepcopy(ENGINE_DICT_WITHOUT_VALIDATION)
-            Engines.__build_engine!(d, e)
-            engine = d["engine"]::Engines.SDDPEngine
+            engine = SDDPlab.Utils.__single_object_factory(
+                Engines, d["engine"], Engines.Engine; label = "engine"
+            )::Engines.SDDPEngine
 
             @test Engines.get_validation_definition(engine) === nothing
         end

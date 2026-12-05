@@ -1,112 +1,65 @@
-function SDDPEngine(d::Dict{String,Any}, e::CompositeException)
-    valid_internals = __build_sddp_engine_internals_from_dicts!(d, e)
-    valid_keys_types = valid_internals && __validate_sddp_engine_keys_types!(d, e)
-
-    return if valid_keys_types
-        SDDPEngine(
-            d["policy"],
-            d["simulation"],
-            d["diagnostics"],
-            d["solver"],
-            d["inflow_non_negativity"],
-            d["validation"],
-            d["debug"],
-        )
-    else
-        nothing
-    end
+function SDDPEngine(d::Dict{String,Any})
+    label = "SDDPEngine"
+    assert_keys(d, SDDP_ENGINE_SCHEMA; label)
+    assert_types!(d, SDDP_ENGINE_SCHEMA; label)
+    modeling = get(d, "modeling", Dict{String,Any}())
+    assert_types!(modeling, MODELING_SCHEMA; label = "modeling")
+    return SDDPEngine(
+        SDDPPolicyTaskDefinition(d["policy"]),
+        SDDPSimulationTaskDefinition(d["simulation"]),
+        if haskey(d, "diagnostics")
+            DiagnosticsConfig(d["diagnostics"])
+        else
+            DiagnosticsConfig(false, 1e6, 1e10)
+        end,
+        if haskey(d, "solver")
+            SolverConfig(d["solver"])
+        else
+            SolverConfig("HiGHS", Dict{String,Any}())
+        end,
+        if haskey(modeling, "inflow_non_negativity")
+            __single_object_factory(
+                @__MODULE__,
+                modeling["inflow_non_negativity"],
+                InflowNonNegativity;
+                label = "inflow_non_negativity",
+            )
+        else
+            InflowNone()
+        end,
+        haskey(d, "validation") ? OutOfSampleValidation(d["validation"]) : nothing,
+        if haskey(d, "debug")
+            DebugConfig(d["debug"])
+        else
+            DebugConfig(false, Any[], "mof", false, 60.0)
+        end,
+    )
 end
 
-function __build_engine!(d::Dict{String,Any}, e::CompositeException)::Bool
-    valid_key_types = __validate_engine_main_key_type!(d, e)
-    if !valid_key_types
-        return false
-    end
+InflowNone(::Dict{String,Any}) = InflowNone()
 
-    return __kind_factory!(@__MODULE__, d, "engine", e)
+InflowTruncation(::Dict{String,Any}) = InflowTruncation()
+
+function InflowPenalty(d::Dict{String,Any})
+    label = "InflowPenalty"
+    assert_keys(d, INFLOW_PENALTY_SCHEMA; label)
+    assert_types!(d, INFLOW_PENALTY_SCHEMA; label)
+    return InflowPenalty(d["penalty_cost"])
 end
 
-function InflowNone(::Dict{String,Any}, ::CompositeException)
-    return InflowNone()
+function InflowTruncationWithPenalty(d::Dict{String,Any})
+    label = "InflowTruncationWithPenalty"
+    assert_keys(d, INFLOW_PENALTY_SCHEMA; label)
+    assert_types!(d, INFLOW_PENALTY_SCHEMA; label)
+    return InflowTruncationWithPenalty(d["penalty_cost"])
 end
 
-function InflowPenalty(d::Dict{String,Any}, e::CompositeException)
-    valid = validate_schema!(d, INFLOW_PENALTY_SCHEMA, e)
-    return valid ? InflowPenalty(d["penalty_cost"]) : nothing
-end
-
-function InflowTruncation(::Dict{String,Any}, ::CompositeException)
-    return InflowTruncation()
-end
-
-function InflowTruncationWithPenalty(d::Dict{String,Any}, e::CompositeException)
-    valid = validate_schema!(d, INFLOW_PENALTY_SCHEMA, e)
-    return valid ? InflowTruncationWithPenalty(d["penalty_cost"]) : nothing
-end
-
-function __build_inflow_non_negativity!(d::Dict{String,Any}, e::CompositeException)::Bool
-    if !haskey(d, "modeling") || !haskey(d["modeling"], "inflow_non_negativity")
-        d["inflow_non_negativity"] = InflowNone()
-        return true
-    end
-
-    modeling = d["modeling"]
-    inn_d = modeling["inflow_non_negativity"]
-    if !(inn_d isa Dict)
-        push!(
-            e,
-            ErrorException(
-                "Key 'inflow_non_negativity' must be a Dict{String,Any}, got $(typeof(inn_d))",
-            ),
-        )
-        return false
-    end
-
-    temp = Dict{String,Any}("inflow_non_negativity" => convert(Dict{String,Any}, inn_d))
-    result = __kind_factory!(@__MODULE__, temp, "inflow_non_negativity", e)
-    if result
-        d["inflow_non_negativity"] = temp["inflow_non_negativity"]
-    end
-    return result
-end
-
-function OutOfSampleValidation(d::Dict{String,Any}, e::CompositeException)
-    valid_internals = __build_parallel_scheme!(d, e)
-    valid_schema = valid_internals && validate_schema!(d, VALIDATION_SCHEMA, e)
-    valid_keys_types = valid_schema && __validate_validation_keys_types!(d, e)
-
-    return if valid_keys_types
-        OutOfSampleValidation(
-            d["num_simulations"], d["seed"], d["branchings"], d["parallel_scheme"]
-        )
-    else
-        nothing
-    end
-end
-
-function __build_validation!(d::Dict{String,Any}, e::CompositeException)::Bool
-    if !haskey(d, "validation")
-        d["validation"] = nothing
-        return true
-    end
-
-    val = d["validation"]
-    if !(val isa Dict)
-        push!(
-            e,
-            ErrorException(
-                "Key 'validation' must be a Dict{String,Any}, got $(typeof(val))"
-            ),
-        )
-        return false
-    end
-
-    val_d = convert(Dict{String,Any}, val)
-    result = OutOfSampleValidation(val_d, e)
-    if result === nothing
-        return false
-    end
-
-    d["validation"] = result
-    return true
+function OutOfSampleValidation(d::Dict{String,Any})
+    label = "validation"
+    assert_keys(d, VALIDATION_SCHEMA; label)
+    assert_types!(d, VALIDATION_SCHEMA; label)
+    parallel = __single_object_factory(
+        @__MODULE__, d["parallel_scheme"], ParallelScheme; label = "$label parallel_scheme"
+    )
+    return OutOfSampleValidation(d["num_simulations"], d["seed"], d["branchings"], parallel)
 end

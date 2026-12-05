@@ -33,11 +33,11 @@ RISK_MEASURE_DICT_T = Dict{String,Any}(
                     Dict{String,Any}("policy" => policy_d, "simulation" => sim_d),
             ),
         )
-        e = CompositeException()
-        Engines.__build_engine!(d, e)
-        @test length(e) == 0
-        @test d["engine"] isa Engines.SDDPEngine
-        @test d["engine"].policy.parallel_scheme isa Engines.Threaded
+        engine = SDDPlab.Utils.__single_object_factory(
+            Engines, d["engine"], Engines.Engine; label = "engine"
+        )
+        @test engine isa Engines.SDDPEngine
+        @test engine.policy.parallel_scheme isa Engines.Threaded
     end
 
     @testset "threaded-parallel-scheme-simulation" begin
@@ -59,10 +59,10 @@ RISK_MEASURE_DICT_T = Dict{String,Any}(
                     Dict{String,Any}("policy" => policy_d, "simulation" => sim_d),
             ),
         )
-        e = CompositeException()
-        Engines.__build_engine!(d, e)
-        @test length(e) == 0
-        @test d["engine"] isa Engines.SDDPEngine
-        @test d["engine"].simulation.parallel_scheme isa Engines.Threaded
+        engine = SDDPlab.Utils.__single_object_factory(
+            Engines, d["engine"], Engines.Engine; label = "engine"
+        )
+        @test engine isa Engines.SDDPEngine
+        @test engine.simulation.parallel_scheme isa Engines.Threaded
     end
 end
