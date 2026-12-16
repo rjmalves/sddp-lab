@@ -4,17 +4,18 @@ using DataFrames
 
 @testset "reading-utils" begin
     @testset "read_jsonc" begin
-        cd(example_dir)
         e = CompositeException()
-        d = Utils.read_jsonc("main.jsonc", e)
+        d = __with_case_dir(() -> Utils.read_jsonc("main.jsonc", e), example_dir)
+        @test length(e) == 0
         @test haskey(d, "inputs")
     end
 
     @testset "read_csv" begin
-        cd(example_data_dir)
         e = CompositeException()
-        df = Utils.read_csv("buses.csv", e)
+        df = __with_case_dir(() -> Utils.read_csv("buses.csv", e), example_data_dir)
+        @test length(e) == 0
         @test names(df) == ["id", "name", "deficit_cost"]
+        @test df[1, "deficit_cost"] == 50.0
     end
 
     @testset "get_dataframe_columns_for_default_value_fill" begin

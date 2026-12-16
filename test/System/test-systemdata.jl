@@ -49,20 +49,40 @@ CFG_DICT = Dict(
         d, e = __renew(convert(Dict{String,Any}, CFG_DICT))
         system = System.SystemData(d, e)
         @test typeof(system) === System.SystemData
+        @test length(e) == 0
+        @test length(System.get_buses_entities(system)) == 2
+        @test length(System.get_lines_entities(system)) == 1
+        @test length(System.get_hydros_entities(system)) == 1
+        @test length(System.get_thermals_entities(system)) == 1
     end
 
-    @testset "system-invalid" begin
+    @testset "system-invalid-buses" begin
         d, e = __renew(convert(Dict{String,Any}, CFG_DICT))
         d = __modif_key(d, "buses", [HYDRO_DICT])
+        @test System.SystemData(d, e) === nothing
+        @test length(e) > 0
+    end
+
+    @testset "system-missing-thermals" begin
+        d, e = __renew(convert(Dict{String,Any}, CFG_DICT))
         d = __remove_key(d, "thermals")
         @test System.SystemData(d, e) === nothing
+        @test __has_error(e, "Key 'thermals' not found")
     end
 
     @testset "system-valid-from-file" begin
-        d, e = __renew(DICT)
-
-        cd(example_data_dir)
-        s = System.SystemData("system.jsonc", e)
+        e = CompositeException()
+        s = __with_case_dir(example_data_dir) do
+            System.SystemData("system.jsonc", e)
+        end
         @test typeof(s) === System.SystemData
+        @test length(e) == 0
+        # 1dtoy: 1 bus, no lines, 1 hydro (UHE1), 2 thermals (UTE1, UTE2)
+        @test length(System.get_buses_entities(s)) == 1
+        @test length(System.get_lines_entities(s)) == 0
+        @test [h.name for h in System.get_hydros_entities(s)] == ["UHE1"]
+        @test [t.cost for t in System.get_thermals_entities(s)] == [5.0, 10.0]
+        # default_values from system.jsonc fill what hydros.csv leaves blank
+        @test System.get_hydros_entities(s)[1].downstream_id == 0
     end
 end

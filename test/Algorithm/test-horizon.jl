@@ -23,7 +23,10 @@ DICT = convert(
 @testset "algorithm-horizon" begin
     @testset "explicit-horizon-valid" begin
         d, e = __renew(DICT)
-        @test typeof(Algorithm.ExplicitHorizon(d, e)) === Algorithm.ExplicitHorizon
+        h = Algorithm.ExplicitHorizon(d, e)
+        @test typeof(h) === Algorithm.ExplicitHorizon
+        @test length(e) == 0
+        @test [s.index for s in h.stages] == [1, 2]
     end
 
     @testset "explicit-horizon-invalid-indexes" begin
@@ -45,6 +48,7 @@ DICT = convert(
             ],
         )
         @test Algorithm.ExplicitHorizon(d, e) === nothing
+        @test __has_error(e, "stage index (1) must be equal to 1 + 1")
     end
 
     @testset "explicit-horizon-invalid-dates" begin
@@ -66,5 +70,6 @@ DICT = convert(
             ],
         )
         @test Algorithm.ExplicitHorizon(d, e) === nothing
+        @test __has_error(e, "stage start date")
     end
 end

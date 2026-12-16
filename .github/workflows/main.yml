@@ -33,3 +33,11 @@ jobs:
           arch: ${{ matrix.julia-arch }}
     - uses: julia-actions/julia-buildpkg@v1
     - uses: julia-actions/julia-runtest@v1
+    - uses: julia-actions/julia-processcoverage@v1
+      if: matrix.os == 'ubuntu-latest' && matrix.julia-version == '1.11'
+    - uses: codecov/codecov-action@v4
+      if: matrix.os == 'ubuntu-latest' && matrix.julia-version == '1.11'
+      with:
+        files: lcov.info
+        token: ${{ secrets.CODECOV_TOKEN }}
+        fail_ci_if_error: false

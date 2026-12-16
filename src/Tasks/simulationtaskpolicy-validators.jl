@@ -7,8 +7,8 @@ SIMULATION_TASK_POLICY_KEY_TYPES_BEFORE_BUILD = [String, Bool, Dict{String,Any}]
 function __validate_simulation_task_policy_main_key_type!(
     d::Dict{String,Any}, e::CompositeException
 )::Bool
-    valid_keys = __validate_keys!(d, ["results"], e)
-    valid_types = valid_keys && __validate_key_types!(d, ["results"], [Dict{String,Any}], e)
+    valid_keys = __validate_keys!(d, ["policy"], e)
+    valid_types = valid_keys && __validate_key_types!(d, ["policy"], [Dict{String,Any}], e)
     return valid_types
 end
 

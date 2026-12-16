@@ -12,9 +12,12 @@ function __run_tasks!(entrypoint::Union{Entrypoint,Nothing}, e::CompositeExcepti
     artifacts = Vector{TaskArtifact}([InputsArtifact(path, files, optimizer)])
     for task in tasks
         a = run_task(task, artifacts, e)
-        push!(artifacts, a)
-        a !== nothing || push!(e, AssertionError("Task $task failed"))
-        a === nothing || __save_results(a)
+        if a === nothing
+            push!(e, AssertionError("Task $task failed"))
+        else
+            push!(artifacts, a)
+            __save_results(a)
+        end
     end
     return artifacts
 end

@@ -5,7 +5,7 @@ function __list_test_files(test_dir)
 
     for (root, dirs, files) in walkdir(test_dir)
         for file in files
-            if file[1:5] == "test-"
+            if startswith(file, "test-") && endswith(file, ".jl")
                 push!(test_files, joinpath(root, file))
             end
         end
@@ -25,6 +25,18 @@ function __modif_key(d, k, v)
     return out
 end
 
+# Deep copy: the lab's constructors replace nested dicts with built objects
+# in place, so a shallow copy lets one test corrupt the fixture of the next.
 function __renew(d)
-    return (copy(d), CompositeException())
+    return (deepcopy(d), CompositeException())
+end
+
+"""
+    __has_error(e, needle)
+
+True if any error collected in `e` mentions `needle`. Invalid-input tests use it
+to assert *why* a build failed, not only that it returned `nothing`.
+"""
+function __has_error(e::CompositeException, needle::AbstractString)::Bool
+    return any(x -> occursin(needle, sprint(showerror, x)), e.exceptions)
 end

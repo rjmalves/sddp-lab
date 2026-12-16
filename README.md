@@ -14,6 +14,21 @@ $ julia --project main.jl
 ```
 
 
+## Testes
+
+A suíte roda o exemplo `1dtoy` de ponta a ponta (com aberturas, iterações e séries reduzidas, em diretório temporário) além dos testes unitários:
+
+```bash
+julia --project -e 'using Pkg; Pkg.test()'
+```
+
+Para medir a cobertura de linhas de `src/` (falha se ficar abaixo de 90%):
+
+```bash
+julia --project test/coverage.jl
+```
+
+
 ## Instalação como pacote
 
 É possível realizar a instalação do pacote a partir do repositório privado, mesmo sem adicioná-lo a um registro privado.

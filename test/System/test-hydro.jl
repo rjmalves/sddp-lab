@@ -26,20 +26,37 @@ BUSES = System.Buses(BUSES_DICT, CompositeException())
 @testset "system-hydro" begin
     @testset "hydro-valid" begin
         d, e = __renew(DICT)
-        @test typeof(System.Hydro(d, BUSES, e)) === System.Hydro
+        h = System.Hydro(d, BUSES, e)
+        @test typeof(h) === System.Hydro
+        @test length(e) == 0
+        @test (h.bus_id, h.initial_storage, h.max_storage) == (1, 50.0, 100.0)
     end
 
     @testset "hydro-invalid-id" begin
         d, e = __renew(DICT)
+        d = __modif_key(d, "id", 0)
+        @test System.Hydro(d, BUSES, e) === nothing
+        @test __has_error(e, "Hydro id (0) must be positive")
+    end
+
+    @testset "hydro-invalid-bus-id" begin
+        d, e = __renew(DICT)
         d = __modif_key(d, "bus_id", 3)
         @test System.Hydro(d, BUSES, e) === nothing
+        @test __has_error(e, "bus_id (3) not found in buses")
     end
 
-    @testset "thermal-nonexistent-name" begin
+    @testset "hydro-invalid-downstream-id" begin
+        d, e = __renew(DICT)
+        d = __modif_key(d, "downstream_id", -1)
+        @test System.Hydro(d, BUSES, e) === nothing
+        @test __has_error(e, "downstream_id (-1) must be non-negative")
+    end
+
+    @testset "hydro-missing-name" begin
         d, e = __renew(DICT)
         d = __remove_key(d, "name")
-        @test System.Thermal(d, BUSES, e) === nothing
+        @test System.Hydro(d, BUSES, e) === nothing
+        @test __has_error(e, "Key 'name' not found")
     end
-
-    # TODO - testar downstream_id/grafo
 end

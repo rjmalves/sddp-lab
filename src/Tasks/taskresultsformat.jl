@@ -84,7 +84,7 @@ function get_extension(f::AnyFormat)::String
 end
 
 function get_reader(f::CSVFormat)::Function
-    return CSV.read
+    return read_csv
 end
 
 function get_writer(f::CSVFormat)::Function

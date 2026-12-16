@@ -1,3 +1,27 @@
+# Unreleased
+
+## Fixes
+
+- Simulation with `policy.load = true` now actually loads the saved cuts (they were only loaded when reading failed)
+- `CSVFormat` policy reader uses the `(path, errors)` signature expected by the Simulation task
+- A failed task is reported in the error list instead of crashing `main()`
+- A Simulation task without the `policy` key reports a validation error instead of throwing a `KeyError` (the validator checked `results` instead of `policy`)
+- `read_jsonc` returns `Dict`s with both JSON.jl 0.21 and 1.x
+- Adds `[compat]` bounds for Copulas (0.1) and JSON, avoiding breaking major versions
+
+## Misc
+
+- Fast end-to-end test of the `1dtoy` example (train, simulate, save and reload policy) and dedicated tests for the stochastic processes, entrypoint and task generators
+- Line coverage report via `test/coverage.jl` and Codecov on CI (target: 90%)
+- The `1dtoy` end-to-end test checks the simulated operation against the case physics (load and water balance, bounds, storage chaining, cost composition), that saved cuts reproduce the trained bound, and that risk measures change the bound in the expected order
+- Invalid-input tests assert the reported error message, not only that construction failed; valid-input tests check the parsed values
+- Test files run isolated (own module, no leaked `cd`) and fixtures are deep-copied, so results no longer depend on run order
+- Removes tests that could not fail (`test-parallelscheme.jl`, `test-taskresultsformat.jl`); their checks moved to `test-generators.jl`
+
+## Known issues
+
+- `TaskResults` does not validate `path` nor `save` (commented TODOs in `test/Tasks/test-taskresults.jl`)
+
 # v2.0.0
 
 ## New features

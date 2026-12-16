@@ -109,7 +109,7 @@ function run_task(
         cd(curdir)
         policy = __build_model(files, optimizer)
         success_loading_policy = df !== nothing
-        success_loading_policy || __load_external_cuts!(policy, df)
+        success_loading_policy && __load_external_cuts!(policy, df)
     else
         policy_index = findfirst(x -> isa(x, PolicyArtifact), a)
         success_loading_policy = policy_index !== nothing

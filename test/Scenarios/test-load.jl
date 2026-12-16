@@ -9,6 +9,7 @@ DETERMINISTIC_LOAD_DICT = Dict{String,Any}(
         d, e = __renew(DETERMINISTIC_LOAD_DICT)
         load = Scenarios.DeterministicLoad(d, e)
         @test typeof(load) === Scenarios.DeterministicLoad
+        @test length(e) == 0
     end
 
     @testset "deterministic-load-invalid-key" begin
@@ -16,6 +17,7 @@ DETERMINISTIC_LOAD_DICT = Dict{String,Any}(
         pop!(d, "values")
         load = Scenarios.DeterministicLoad(d, e)
         @test load === nothing
+        @test __has_error(e, "Key 'values' not found")
     end
 
     @testset "deterministic-load-invalid-type" begin
@@ -23,5 +25,6 @@ DETERMINISTIC_LOAD_DICT = Dict{String,Any}(
         d["values"] = nothing
         load = Scenarios.DeterministicLoad(d, e)
         @test load === nothing
+        @test __has_error(e, "Key 'values'")
     end
 end

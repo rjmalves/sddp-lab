@@ -12,7 +12,11 @@ DICT = convert(
 @testset "tasks-taskresults" begin
     @testset "taskresults-valid" begin
         d, e = __renew(DICT)
-        @test typeof(Tasks.TaskResults(d, e)) === Tasks.TaskResults
+        r = Tasks.TaskResults(d, e)
+        @test typeof(r) === Tasks.TaskResults
+        @test length(e) == 0
+        @test (r.path, r.save) == (".", true)
+        @test r.format isa Tasks.AnyFormat
     end
 
     # TODO - currently the 'path' key is not being validated

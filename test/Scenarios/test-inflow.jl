@@ -29,6 +29,7 @@ INFLOW_DICT = Dict{String,Any}(
         d, e = __renew(INFLOW_DICT)
         inflow = Scenarios.InflowScenarios(d, e)
         @test typeof(inflow) === Scenarios.InflowScenarios
+        @test length(e) == 0
     end
 
     @testset "inflow-invalid-key" begin
@@ -36,6 +37,7 @@ INFLOW_DICT = Dict{String,Any}(
         pop!(d, "stochastic_process")
         inflow = Scenarios.InflowScenarios(d, e)
         @test inflow === nothing
+        @test __has_error(e, "Key 'stochastic_process' not found")
     end
 
     @testset "inflow-invalid-type" begin
@@ -43,5 +45,6 @@ INFLOW_DICT = Dict{String,Any}(
         d["stochastic_process"] = nothing
         inflow = Scenarios.InflowScenarios(d, e)
         @test inflow === nothing
+        @test __has_error(e, "Key 'stochastic_process'")
     end
 end

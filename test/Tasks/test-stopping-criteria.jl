@@ -30,23 +30,27 @@ LOWER_BOUND_STABILITY_DICT = convert(
         d, e = __renew(ITERATION_LIMIT_DICT)
         d = __modif_key(d, "num_iterations", 0)
         @test Tasks.IterationLimit(d, e) === nothing
+        @test __has_error(e, "num_iterations (0) must be positive")
     end
 
     @testset "time-limit-invalid-time_seconds" begin
         d, e = __renew(TIME_LIMIT_DICT)
         d = __modif_key(d, "time_seconds", 0)
         @test Tasks.TimeLimit(d, e) === nothing
+        @test __has_error(e, "time_seconds (0) must be positive")
     end
 
     @testset "lower-bound-stability-invalid-threshold" begin
         d, e = __renew(LOWER_BOUND_STABILITY_DICT)
         d = __modif_key(d, "threshold", -0.05)
         @test Tasks.LowerBoundStability(d, e) === nothing
+        @test __has_error(e, "threshold (-0.05) must be positive")
     end
 
     @testset "lower-bound-stability-invalid-num_iterations" begin
         d, e = __renew(LOWER_BOUND_STABILITY_DICT)
         d = __modif_key(d, "num_iterations", 0)
         @test Tasks.LowerBoundStability(d, e) === nothing
+        @test __has_error(e, "num_iterations (0) must be positive")
     end
 end
