@@ -92,9 +92,15 @@ end
 
 function __get_model_cuts(model::SDDP.PolicyGraph)::DataFrame
     @info "Collecting generated cuts"
-    jsonpath = joinpath(tempdir(), "rawcuts.json")
-    SDDP.write_cuts_to_file(model, jsonpath)
-    jsondata = JSON.parsefile(jsonpath)
+    # Unique temporary file: a fixed path would be shared by concurrent processes
+    jsonpath, io = mktemp()
+    close(io)
+    jsondata = try
+        SDDP.write_cuts_to_file(model, jsonpath)
+        JSON.parsefile(jsonpath)
+    finally
+        rm(jsonpath; force = true)
+    end
     intercept_df = __process_cuts_for_intercepts(jsondata)
     sv_df = __process_cuts_for_state_vars(jsondata)
     append!(intercept_df, sv_df)
@@ -123,9 +129,14 @@ end
 
 function __get_model_convergence(model::SDDP.PolicyGraph)::DataFrame
     @info "Collecting convergence data"
-    logpath = joinpath(tempdir(), "log.csv")
-    SDDP.write_log_to_csv(model, logpath)
-    logdata = CSV.read(logpath, DataFrame)
+    logpath, io = mktemp()
+    close(io)
+    logdata = try
+        SDDP.write_log_to_csv(model, logpath)
+        CSV.read(logpath, DataFrame)
+    finally
+        rm(logpath; force = true)
+    end
     return __process_convergence(logdata)
 end
 

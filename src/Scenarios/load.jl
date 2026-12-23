@@ -68,13 +68,15 @@ end
 function __get_load_by_block_name(
     bus_id::Integer, node_id::Integer, block_name::String, load::DeterministicLoad
 )::Real
+    # A load given without `block` applies to every block of its node
+    node_load = nothing
     for value in load.values
-        if value.bus_id == bus_id &&
-            value.node_id == node_id &&
-            value.block_name == block_name
-            return value.value
+        if value.bus_id == bus_id && value.node_id == node_id
+            value.block_name == block_name && return value.value
+            value.block_name == "" && (node_load = value.value)
         end
     end
+    node_load === nothing || return node_load
     if block_name != ""
         @warn "No load value found for bus_id=$bus_id, node_id=$node_id, block='$block_name', defaulting to 0.0"
     end

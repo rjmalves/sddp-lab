@@ -153,25 +153,29 @@ end
     get_load(bus_id, node_id, block_idx, scenarios) -> Real
 
 Return the load demand (MW) for bus `bus_id` at node `node_id` and block
-`block_idx`. When inner load blocks are active, returns the block-specific load;
-otherwise returns the stage-level load.
-
-!!! note
-
-    This overload uses `get_block_config(scenarios)` (stage-1 config) for
-    backward compatibility. Ticket-045 will add per-stage dispatch.
+`block_idx`. When the stage of `node_id` has inner load blocks, returns the load of
+that stage's block `block_idx` (falling back to the node's load when the load has no
+`block` entry for it); otherwise returns the stage-level load.
 
 See also: [`has_blocks`](@ref), [`BlockConfig`](@ref)
 """
 function get_load(
     bus_id::Integer, node_id::Integer, block_idx::Integer, scenarios::ScenariosData
 )::Real
-    bc = get_block_config(scenarios)
+    bc = get_block_config(scenarios, __get_node_stage(scenarios, node_id))
     if has_blocks(bc)
         block_name = bc.blocks[block_idx].name
         return __get_load_by_block_name(bus_id, node_id, block_name, scenarios.load)
     end
     return __get_load(bus_id, node_id, scenarios.load)
+end
+
+# Stage of the graph node `node_id` (block configurations are defined per stage).
+function __get_node_stage(scenarios::ScenariosData, node_id::Integer)::Int
+    for node in get_graph(scenarios).nodes
+        node.id == node_id && return Int(node.stage)
+    end
+    return Int(node_id)
 end
 
 """

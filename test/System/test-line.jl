@@ -18,13 +18,13 @@ DICT = Dict{String,Any}(
     @testset "line-invalid-id" begin
         d = deepcopy(DICT)
         d["id"] = 0
-        @test_throws r"Line 0 - id \(0\) must be positive" System.Line(d)
+        @test_throws "Line 0 - id (0) must be positive" System.Line(d)
     end
 
-    @testset "line-nonexistent-name" begin
+    @testset "line-missing-name" begin
         d = deepcopy(DICT)
         delete!(d, "name")
-        @test_throws r"Line 1 - key 'name' not found" System.Line(d)
+        @test_throws "Line 1 - key 'name' not found" System.Line(d)
     end
 
     # --- Schema boundary tests ---
@@ -38,7 +38,7 @@ DICT = Dict{String,Any}(
     @testset "line-boundary-id-negative-fails" begin
         d = deepcopy(DICT)
         d["id"] = -1
-        @test_throws r"Line -1 - id \(-1\) must be positive" System.Line(d)
+        @test_throws "Line -1 - id (-1) must be positive" System.Line(d)
     end
 
     @testset "line-invalid-capacity-negative" begin
@@ -62,7 +62,7 @@ DICT = Dict{String,Any}(
     @testset "line-missing-capacity" begin
         d = deepcopy(DICT)
         delete!(d, "capacity")
-        @test_throws r"Line 1 - key 'capacity' not found" System.Line(d)
+        @test_throws "Line 1 - key 'capacity' not found" System.Line(d)
     end
 
     @testset "line-missing-id" begin

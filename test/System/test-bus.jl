@@ -11,13 +11,13 @@ DICT = Dict{String,Any}("id" => 1, "name" => "SIN", "deficit_cost" => 1000.0)
     @testset "bus-invalid-id" begin
         d = deepcopy(DICT)
         d["id"] = 0
-        @test_throws r"Bus 0 - id \(0\) must be positive" System.Bus(d)
+        @test_throws "Bus 0 - id (0) must be positive" System.Bus(d)
     end
 
-    @testset "bus-nonexistent-name" begin
+    @testset "bus-missing-name" begin
         d = deepcopy(DICT)
         delete!(d, "name")
-        @test_throws r"Bus 1 - key 'name' not found" System.Bus(d)
+        @test_throws "Bus 1 - key 'name' not found" System.Bus(d)
     end
 
     # --- Schema boundary tests ---
@@ -25,7 +25,7 @@ DICT = Dict{String,Any}("id" => 1, "name" => "SIN", "deficit_cost" => 1000.0)
     @testset "bus-boundary-id-zero-fails" begin
         d = deepcopy(DICT)
         d["id"] = 0
-        @test_throws r"Bus 0 - id \(0\) must be positive" System.Bus(d)
+        @test_throws "Bus 0 - id (0) must be positive" System.Bus(d)
     end
 
     @testset "bus-boundary-id-one-passes" begin
@@ -37,31 +37,33 @@ DICT = Dict{String,Any}("id" => 1, "name" => "SIN", "deficit_cost" => 1000.0)
     @testset "bus-boundary-id-negative-fails" begin
         d = deepcopy(DICT)
         d["id"] = -1
-        @test_throws r"Bus -1 - id \(-1\) must be positive" System.Bus(d)
+        @test_throws "Bus -1 - id (-1) must be positive" System.Bus(d)
     end
 
     @testset "bus-invalid-deficit-cost-zero" begin
         d = deepcopy(DICT)
         d["deficit_cost"] = 0.0
-        @test_throws r"Bus 1 - deficit_cost \(0\.0\) must be positive" System.Bus(d)
+        @test_throws "Bus 1 - deficit_cost (0.0) must be positive" System.Bus(d)
     end
 
     @testset "bus-invalid-deficit-cost-negative" begin
         d = deepcopy(DICT)
         d["deficit_cost"] = -100.0
-        @test_throws r"Bus 1 - deficit_cost \(-100\.0\) must be positive" System.Bus(d)
+        @test_throws "Bus 1 - deficit_cost (-100.0) must be positive" System.Bus(d)
     end
 
     @testset "bus-invalid-name-empty" begin
         d = deepcopy(DICT)
         d["name"] = ""
-        @test_throws r"Bus 1 - name \(\) must be non-empty" System.Bus(d)
+        @test_throws "Bus 1 - name () must be non-empty" System.Bus(d)
     end
 
     @testset "bus-invalid-name-special-chars" begin
         d = deepcopy(DICT)
         d["name"] = "bus@#\$!"
-        @test_throws r"Bus 1 - name \(bus@#\$!\) must be matching" System.Bus(d)
+        @test_throws "Bus 1 - name (bus@#\$!) must be matching ^[\\sa-zA-Z0-9_-]*\$" System.Bus(
+            d
+        )
     end
 
     @testset "bus-valid-name-with-spaces-and-hyphens" begin
@@ -73,13 +75,13 @@ DICT = Dict{String,Any}("id" => 1, "name" => "SIN", "deficit_cost" => 1000.0)
     @testset "bus-missing-deficit-cost" begin
         d = deepcopy(DICT)
         delete!(d, "deficit_cost")
-        @test_throws r"Bus 1 - key 'deficit_cost' not found" System.Bus(d)
+        @test_throws "Bus 1 - key 'deficit_cost' not found" System.Bus(d)
     end
 
     @testset "bus-missing-id" begin
         d = deepcopy(DICT)
         delete!(d, "id")
-        @test_throws r"Bus \? - key 'id' not found" System.Bus(d)
+        @test_throws "Bus ? - key 'id' not found" System.Bus(d)
     end
 
     # --- Buses collection ---

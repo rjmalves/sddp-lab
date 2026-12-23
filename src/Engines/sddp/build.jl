@@ -229,9 +229,7 @@ function add_hydro_balance_chronological!(
         m,
         [n = 1:num_hydros, k = 1:K],
         _curr_vol(n, k) ==
-            _prev_vol(n, k) +
-        zeta_k[k] * w_k[k] * m[INFLOW][n] +
-        zeta_k[k] * _net_flow_expr(n, k)
+            _prev_vol(n, k) + zeta_k[k] * m[INFLOW][n] + zeta_k[k] * _net_flow_expr(n, k)
     )
     return nothing
 end
@@ -563,8 +561,13 @@ function __generate_subproblem_builder(
 
     SAA = generate_saa(scenarios, num_stages, scenarios.seed)
 
+    # SAA[stage][branching] is the noise vector (one value per hydro). Every branching of
+    # every stage must be transformed.
     s_flow = get_scaling_factor(scaling, FLOW_SCALE)
-    if s_flow != DEFAULT_SCALING_FACTOR
+    inflow_process = get_stochastic_process(scenarios.inflow)
+    # Naive noises are the inflows themselves (m3/s), so they follow the flow scaling;
+    # AutoRegressive noises are standardized residuals and are left unscaled.
+    if s_flow != DEFAULT_SCALING_FACTOR && inflow_process isa Naive
         for stage_idx in eachindex(SAA)
             SAA[stage_idx] = SAA[stage_idx] ./ s_flow
         end

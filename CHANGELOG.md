@@ -31,12 +31,23 @@
 - Adds Configuration Reference and Tutorial pages to documentation site
 - Adds three tutorial examples with runnable configurations
 - Switches CI matrix to Linux-only with `fail-fast: false` (mirrors SDDP.jl upstream)
+- Adds an end-to-end 1dtoy test that checks the physics of the saved operation (load and water balance, bounds, state chaining, cost decomposition), that saved cuts reproduce the training bound in CSV and Parquet, and that risk measures order as Expectation < CVaR < AVaR <= WorstCase
+- Test files run in isolated modules, each in its own testset, so a file that fails to load does not stop the others; adds `test/coverage.jl` for local coverage reports
+- Tests read only the 1dtoy example; multiple buses with an exchange line, parallel and per-stage load blocks, and the autoregressive inflow are covered by 1dtoy variants generated at test time (`test/variants.jl`)
+- Adds assembly tests that check the coefficients, right-hand sides, bounds and objective of the built JuMP subproblems, and an in-memory physics oracle (`test/physics.jl`) applied to every simulated pipeline
+- Validation tests check the error message, not only that the entity is rejected
 
 ## Fixes
 
 - `get_input_module` now raises a descriptive error instead of `MethodError` on missing module type
-- Flow scaling and inflow truncation now apply to every inflow noise sample of every stage and branching: `AutoScaling` previously scaled only one branching per stage (wrong model bounds) and `InflowTruncation`/`InflowTruncationWithPenalty` failed with a `MethodError`
+- Flow scaling and inflow truncation now apply to every inflow noise sample of every stage and branching: `AutoScaling` previously scaled only one branching per stage (the scaled bound came out about 15 times too high) and `InflowTruncation`/`InflowTruncationWithPenalty` failed with a `MethodError`. Only `Naive` noises, which are inflows in m3/s, are divided by the flow scale; `AutoRegressive` noises are standardized residuals and stay unscaled
 - `save_simulation`, `save_policy`, `save_validation` restore working directory on exception via `try/finally`
+- `load_policy` now loads the saved cuts: a `||` short-circuit skipped `__load_external_cuts!`, whose helper `__add_cuts_from_stage!` was also missing, so simulating a loaded policy ran without any cuts
+- `load_policy` reads CSV cuts (`CSV.read` was called without a sink) and raises a clear error when the cuts file does not exist
+- Cuts and convergence log are written to unique temporary files instead of fixed paths in `tempdir()`, which concurrent processes overwrote
+- Adds `Copulas = "0.1"` compat: Copulas 1.x rejects the one-dimensional Gaussian copula used by the examples
+- Chronological blocks: each block receives its share `zeta_k * INFLOW` of the inflow; the extra `w_k` factor counted only a fraction of the inflow (half of it with two equal blocks)
+- Per-stage blocks: `get_load` uses the block configuration of the node's stage, not of stage 1, and falls back to the node's load without `block` column; the `1dtoy_per_stage_blocks` example was simulated with zero load
 
 # v2.0.0
 

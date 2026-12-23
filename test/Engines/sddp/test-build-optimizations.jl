@@ -89,43 +89,64 @@ end
         @test !haskey(source_map, 3)
     end
 
-    @testset "precomputed-load-balance-equivalence-1dtoy" begin
-        study = _build_study("1dtoy")
+    # The load balance is assembled from precomputed bus -> element maps; each
+    # coefficient must match the one derived directly from the element's bus ids.
+    @testset "precomputed-load-balance-equivalence-$name" for (name, dir) in (
+        ("1dtoy", example_dir), ("two-buses-with-line", __two_bus_toy())
+    )
+        study = with_logger(NullLogger()) do
+            SDDPlab.read_study(dir)
+        end
+        @test study isa SDDPlab.Study
         model = with_logger(NullLogger()) do
             SDDPlab.build(study, HiGHS.Optimizer)
         end
-        @test model !== nothing
-
-        # Train for a few iterations to confirm the model is mathematically correct
-        policy = with_logger(NullLogger()) do
-            SDDPlab.train(study, model)
-        end
-        @test policy !== nothing
-    end
-
-    @testset "precomputed-load-balance-equivalence-4ree" begin
-        study = _build_study("4ree")
-        model = with_logger(NullLogger()) do
-            SDDPlab.build(study, HiGHS.Optimizer)
-        end
-        @test model !== nothing
-
-        # Training the 4ree example (256 iters, CVaR) can trigger intermittent
-        # numerical issues in HiGHS on some Julia versions (OPTIMAL termination
-        # with INFEASIBLE_POINT primal status).  The primary goal of this test
-        # is verifying the build optimization, so we tolerate solver failures.
-        policy = try
-            with_logger(NullLogger()) do
-                SDDPlab.train(study, model)
+        system = System.get_system(SDDPlab.Inputs.get_files(study.inputs))
+        buses = System.get_buses_entities(system)
+        thermals = System.get_thermals_entities(system)
+        hydros = System.get_hydros_entities(system)
+        lines = System.get_lines_entities(system)
+        mismatches = String[]
+        for node in keys(model.policy_graph.nodes)
+            sp = model.policy_graph[node].subproblem
+            for (b, bus) in enumerate(buses), k in axes(sp[:LOAD_BALANCE], 2)
+                c = sp[:LOAD_BALANCE][b, k]
+                expected = vcat(
+                    [
+                        (sp[:THERMAL_GENERATION][j, k], Float64(t.bus_id == bus.id)) for
+                        (j, t) in enumerate(thermals)
+                    ],
+                    [
+                        (
+                            sp[:TURBINED_FLOW][j, k],
+                            h.bus_id == bus.id ? Float64(h.productivity) : 0.0,
+                        ) for (j, h) in enumerate(hydros)
+                    ],
+                    [(sp[:DEFICIT][d, k], Float64(d == b)) for d in eachindex(buses)],
+                    [
+                        (
+                            sp[:DIRECT_EXCHANGE][l, k],
+                            Float64(ln.target_bus_id == bus.id) -
+                            Float64(ln.source_bus_id == bus.id),
+                        ) for (l, ln) in enumerate(lines)
+                    ],
+                    [
+                        (
+                            sp[:REVERSE_EXCHANGE][l, k],
+                            Float64(ln.source_bus_id == bus.id) -
+                            Float64(ln.target_bus_id == bus.id),
+                        ) for (l, ln) in enumerate(lines)
+                    ],
+                )
+                for (var, coef) in expected
+                    actual = JuMP.normalized_coefficient(c, var)
+                    actual ≈ coef || push!(
+                        mismatches,
+                        "node $node, bus $(bus.id): $var has $actual, expected $coef",
+                    )
+                end
             end
-        catch err
-            if occursin("Unable to retrieve solution", string(err))
-                @warn "4ree training hit a numerical solver issue (non-fatal): $err"
-                nothing
-            else
-                rethrow()
-            end
         end
-        @test !isnothing(policy) broken = isnothing(policy)
+        @test mismatches == String[]
     end
 end

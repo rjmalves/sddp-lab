@@ -291,6 +291,57 @@ end
 
             successes = [row.success for row in import_csv]
             @test all(successes)
+
+            # Each configuration trained with its own iteration limit
+            function iterations(name)
+                return length(
+                    CSV.File(joinpath(tmpdir, "results", name, "convergence.csv"))
+                )
+            end
+            @test iterations("iter5") == 5
+            @test iterations("iter3") == 3
+        end
+    end
+
+    @testset "risk measure override reaches the training" begin
+        mktempdir() do tmpdir
+            config(kind) = """
+                "$kind": {
+                    "policy": {
+                        "risk_measure": { "kind": "$kind", "params": {} },
+                        "convergence": {
+                            "min_iterations": 1,
+                            "max_iterations": 3,
+                            "stopping_criteria": {
+                                "kind": "IterationLimit",
+                                "params": { "num_iterations": 3 }
+                            }
+                        }
+                    },
+                    "simulation": {
+                        "num_simulated_series": 2,
+                        "parallel_scheme": { "kind": "Serial", "params": {} }
+                    }
+                }"""
+            content = """
+            {
+                "base_study": "$example_escaped",
+                "output_dir": "$(replace(joinpath(tmpdir, "results"), "\\" => "/"))",
+                "overwrite": true,
+                "configurations": { $(config("Expectation")), $(config("WorstCase")) }
+            }
+            """
+            results = run_experiment(_write_experiment_jsonc(tmpdir, content))
+            @test all(r -> r.success, results)
+            function bound(name)
+                return last(
+                    CSV.File(
+                        joinpath(tmpdir, "results", name, "convergence.csv")
+                    ).lower_bound,
+                )
+            end
+            # The worst case over the openings costs more than their expectation
+            @test bound("Expectation") < bound("WorstCase")
         end
     end
 

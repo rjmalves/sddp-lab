@@ -4,6 +4,9 @@ using JSON
 using Suppressor
 using Logging
 
+# Outputs of the pipelines below (kept out of the test directory)
+const OUT_DIR = mktempdir()
+
 # Helper: create a fast-running study from a file-loaded study.
 # Replaces the engine with one that uses low iteration counts and few simulations,
 # so that tests exercise the full pipeline without taking minutes.
@@ -38,60 +41,20 @@ end
 @testset "main" begin
     @testset "main_success" begin
         using HiGHS
-        @suppress begin
+        violations = @suppress begin
             original = SDDPlab.read_study(example_dir)
             @test original isa SDDPlab.Study
             study = _fast_study(original)
             model = SDDPlab.build(study, HiGHS.Optimizer)
             policy = SDDPlab.train(study, model)
-            SDDPlab.save_policy(study, policy, ".", SDDPlab.ParquetFormat())
+            SDDPlab.save_policy(study, policy, OUT_DIR, SDDPlab.ParquetFormat())
             model = SDDPlab.build(study, HiGHS.Optimizer)
-            SDDPlab.load_policy(study, model, ".", SDDPlab.ParquetFormat())
+            SDDPlab.load_policy(study, model, OUT_DIR, SDDPlab.ParquetFormat())
             simulation = SDDPlab.simulate(study, model)
-            SDDPlab.save_simulation(study, simulation, ".", SDDPlab.ParquetFormat())
+            SDDPlab.save_simulation(study, simulation, OUT_DIR, SDDPlab.ParquetFormat())
+            __physics_violations(study, simulation)
         end
-    end
-
-    @testset "1dsin-pipeline" begin
-        using HiGHS
-        example_1dsin = joinpath(@__DIR__, "..", "example", "1dsin")
-        @suppress begin
-            original = SDDPlab.read_study(example_1dsin)
-            study = _fast_study(original)
-            model = SDDPlab.build(study, HiGHS.Optimizer)
-            policy = SDDPlab.train(study, model)
-            @test policy !== nothing
-            simulation = SDDPlab.simulate(study, model)
-            @test simulation !== nothing
-        end
-    end
-
-    @testset "1dsin_ar-pipeline" begin
-        using HiGHS
-        example_1dsin_ar = joinpath(@__DIR__, "..", "example", "1dsin_ar")
-        @suppress begin
-            original = SDDPlab.read_study(example_1dsin_ar)
-            study = _fast_study(original)
-            model = SDDPlab.build(study, HiGHS.Optimizer)
-            policy = SDDPlab.train(study, model)
-            @test policy !== nothing
-            simulation = SDDPlab.simulate(study, model)
-            @test simulation !== nothing
-        end
-    end
-
-    @testset "4ree-pipeline" begin
-        using HiGHS
-        example_4ree = joinpath(@__DIR__, "..", "example", "4ree")
-        @suppress begin
-            original = SDDPlab.read_study(example_4ree)
-            study = _fast_study(original)
-            model = SDDPlab.build(study, HiGHS.Optimizer)
-            policy = SDDPlab.train(study, model)
-            @test policy !== nothing
-            simulation = SDDPlab.simulate(study, model)
-            @test simulation !== nothing
-        end
+        __test_violations(violations)
     end
 
     @testset "1dtoy-pipeline-statistical-stopping" begin
@@ -174,8 +137,9 @@ end
 
     @testset "1dtoy-pipeline-explicit-insamplemc-simulation" begin
         using HiGHS
-        @suppress begin
+        violations = @suppress begin
             original = SDDPlab.read_study(example_dir)
+            @test original isa SDDPlab.Study
 
             convergence = Engines.Convergence(1, 10, [Engines.IterationLimit(10)])
             policy_def = Engines.SDDPPolicyTaskDefinition(
@@ -207,14 +171,16 @@ end
             policy = SDDPlab.train(study, model)
             @test policy !== nothing
             simulation = SDDPlab.simulate(study, model)
-            @test simulation !== nothing
+            __physics_violations(study, simulation)
         end
+        __test_violations(violations)
     end
 
     @testset "1dtoy-pipeline-strengthened-conic-duality" begin
         using HiGHS
-        @suppress begin
+        violations = @suppress begin
             original = SDDPlab.read_study(example_dir)
+            @test original isa SDDPlab.Study
 
             convergence = Engines.Convergence(1, 10, [Engines.IterationLimit(10)])
             policy_def = Engines.SDDPPolicyTaskDefinition(
@@ -246,14 +212,16 @@ end
             policy = SDDPlab.train(study, model)
             @test policy !== nothing
             simulation = SDDPlab.simulate(study, model)
-            @test simulation !== nothing
+            __physics_violations(study, simulation)
         end
+        __test_violations(violations)
     end
 
     @testset "1dtoy-pipeline-revisiting-forward-pass" begin
         using HiGHS
-        @suppress begin
+        violations = @suppress begin
             original = SDDPlab.read_study(example_dir)
+            @test original isa SDDPlab.Study
 
             convergence = Engines.Convergence(1, 10, [Engines.IterationLimit(10)])
             policy_def = Engines.SDDPPolicyTaskDefinition(
@@ -285,14 +253,16 @@ end
             policy = SDDPlab.train(study, model)
             @test policy !== nothing
             simulation = SDDPlab.simulate(study, model)
-            @test simulation !== nothing
+            __physics_violations(study, simulation)
         end
+        __test_violations(violations)
     end
 
     @testset "1dtoy-pipeline-risk-adjusted-forward-pass" begin
         using HiGHS
-        @suppress begin
+        violations = @suppress begin
             original = SDDPlab.read_study(example_dir)
+            @test original isa SDDPlab.Study
 
             convergence = Engines.Convergence(1, 10, [Engines.IterationLimit(10)])
             policy_def = Engines.SDDPPolicyTaskDefinition(
@@ -324,14 +294,16 @@ end
             policy = SDDPlab.train(study, model)
             @test policy !== nothing
             simulation = SDDPlab.simulate(study, model)
-            @test simulation !== nothing
+            __physics_violations(study, simulation)
         end
+        __test_violations(violations)
     end
 
     @testset "1dtoy-pipeline-multi-cut" begin
         using HiGHS
-        @suppress begin
+        violations = @suppress begin
             original = SDDPlab.read_study(example_dir)
+            @test original isa SDDPlab.Study
 
             convergence = Engines.Convergence(1, 10, [Engines.IterationLimit(10)])
             policy_def = Engines.SDDPPolicyTaskDefinition(
@@ -362,19 +334,21 @@ end
             model = SDDPlab.build(study, HiGHS.Optimizer)
             policy = SDDPlab.train(study, model)
             @test policy !== nothing
-            SDDPlab.save_policy(study, policy, ".", SDDPlab.ParquetFormat())
+            SDDPlab.save_policy(study, policy, OUT_DIR, SDDPlab.ParquetFormat())
             model = SDDPlab.build(study, HiGHS.Optimizer)
-            SDDPlab.load_policy(study, model, ".", SDDPlab.ParquetFormat())
+            SDDPlab.load_policy(study, model, OUT_DIR, SDDPlab.ParquetFormat())
             simulation = SDDPlab.simulate(study, model)
-            @test simulation !== nothing
+            __physics_violations(study, simulation)
         end
+        __test_violations(violations)
     end
 
     @testset "1dtoy-pipeline-autoscaling" begin
         using HiGHS
         using SDDP: SDDP
-        @suppress begin
+        violations = @suppress begin
             original = SDDPlab.read_study(example_dir)
+            @test original isa SDDPlab.Study
 
             num_iters = 50
             convergence = Engines.Convergence(
@@ -452,11 +426,12 @@ end
 
             # Verify full pipeline: simulate and save with AutoScaling
             autoscale_simulation = SDDPlab.simulate(autoscale_study, autoscale_model)
-            @test autoscale_simulation !== nothing
             SDDPlab.save_simulation(
-                autoscale_study, autoscale_simulation, ".", SDDPlab.ParquetFormat()
+                autoscale_study, autoscale_simulation, OUT_DIR, SDDPlab.ParquetFormat()
             )
+            __physics_violations(autoscale_study, autoscale_simulation)
         end
+        __test_violations(violations)
     end
 
     @testset "1dtoy-threaded-type-wiring" begin
@@ -496,8 +471,9 @@ end
     end
 
     @testset "1dtoy-pipeline-solver-from-config" begin
-        @suppress begin
+        violations = @suppress begin
             original = SDDPlab.read_study(example_dir)
+            @test original isa SDDPlab.Study
             @test original.engine.solver.solver_name == "HiGHS"
 
             study = _fast_study(original)
@@ -506,8 +482,9 @@ end
             policy = SDDPlab.train(study, model)
             @test policy !== nothing
             simulation = SDDPlab.simulate(study, model)
-            @test simulation !== nothing
+            __physics_violations(study, simulation)
         end
+        __test_violations(violations)
     end
 
     @testset "1dtoy-asynchronous-type-wiring" begin

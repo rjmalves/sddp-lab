@@ -15,10 +15,10 @@ DICT = Dict{String,Any}(
         @test System.Thermal(d) isa System.Thermal
     end
 
-    @testset "thermal-nonexistent-name" begin
+    @testset "thermal-missing-name" begin
         d = deepcopy(DICT)
         delete!(d, "name")
-        @test_throws r"Thermal 1 - key 'name' not found" System.Thermal(d)
+        @test_throws "Thermal 1 - key 'name' not found" System.Thermal(d)
     end
 
     @testset "thermal-missing-id" begin
@@ -32,7 +32,7 @@ DICT = Dict{String,Any}(
     @testset "thermal-boundary-id-zero-fails" begin
         d = deepcopy(DICT)
         d["id"] = 0
-        @test_throws r"Thermal 0 - id \(0\) must be positive" System.Thermal(d)
+        @test_throws "Thermal 0 - id (0) must be positive" System.Thermal(d)
     end
 
     @testset "thermal-boundary-id-one-passes" begin
@@ -43,8 +43,8 @@ DICT = Dict{String,Any}(
 
     @testset "thermal-invalid-negative-cost" begin
         d = deepcopy(DICT)
-        d["cost"] = -1.0
-        @test_throws r"Thermal 1 - cost \(-1\.0\) must be non-negative" System.Thermal(d)
+        d["cost"] = -10.0
+        @test_throws "Thermal 1 - cost (-10.0) must be non-negative" System.Thermal(d)
     end
 
     @testset "thermal-invalid-bus-id-type" begin
@@ -59,7 +59,7 @@ DICT = Dict{String,Any}(
         d = deepcopy(DICT)
         d["min_generation"] = 500.0
         d["max_generation"] = 100.0
-        @test_throws r"Thermal 1 - max_generation \(100\.0\) must be >= min_generation \(500\.0\)" System.Thermal(
+        @test_throws "Thermal 1 - max_generation (100.0) must be >= min_generation (500.0)" System.Thermal(
             d
         )
     end

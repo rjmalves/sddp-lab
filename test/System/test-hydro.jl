@@ -22,10 +22,10 @@ DICT = Dict{String,Any}(
         @test System.Hydro(d) isa System.Hydro
     end
 
-    @testset "hydro-nonexistent-name" begin
+    @testset "hydro-missing-name" begin
         d = deepcopy(DICT)
         delete!(d, "name")
-        @test_throws r"Hydro 1 - key 'name' not found" System.Hydro(d)
+        @test_throws "Hydro 1 - key 'name' not found" System.Hydro(d)
     end
 
     @testset "hydro-missing-id" begin
@@ -39,7 +39,7 @@ DICT = Dict{String,Any}(
     @testset "hydro-boundary-id-zero-fails" begin
         d = deepcopy(DICT)
         d["id"] = 0
-        @test_throws r"Hydro 0 - id \(0\) must be positive" System.Hydro(d)
+        @test_throws "Hydro 0 - id (0) must be positive" System.Hydro(d)
     end
 
     @testset "hydro-boundary-id-one-passes" begin
@@ -51,15 +51,13 @@ DICT = Dict{String,Any}(
     @testset "hydro-invalid-negative-productivity" begin
         d = deepcopy(DICT)
         d["productivity"] = -1.0
-        @test_throws r"Hydro 1 - productivity \(-1\.0\) must be non-negative" System.Hydro(
-            d
-        )
+        @test_throws "Hydro 1 - productivity (-1.0) must be non-negative" System.Hydro(d)
     end
 
     @testset "hydro-invalid-negative-downstream-id" begin
         d = deepcopy(DICT)
         d["downstream_id"] = -1
-        @test_throws r"Hydro 1 - downstream_id \(-1\) must be non-negative" System.Hydro(d)
+        @test_throws "Hydro 1 - downstream_id (-1) must be non-negative" System.Hydro(d)
     end
 
     @testset "hydro-invalid-bus-id-type" begin
@@ -72,17 +70,15 @@ DICT = Dict{String,Any}(
 
     @testset "hydro-invalid-initial-storage-out-of-bounds" begin
         d = deepcopy(DICT)
-        d["initial_storage"] = 150.0
-        @test_throws r"Hydro 1 - initial_storage \(150\.0\) not in \[0\.0, 100\.0\]" System.Hydro(
-            d
-        )
+        d["initial_storage"] = 200.0
+        @test_throws "Hydro 1 - initial_storage (200.0) not in [0.0, 100.0]" System.Hydro(d)
     end
 
     @testset "hydro-invalid-min-greater-than-max-storage" begin
         d = deepcopy(DICT)
         d["min_storage"] = 200.0
         d["max_storage"] = 50.0
-        @test_throws r"Hydro 1 - max_storage \(50\.0\) must be >= min_storage \(200\.0\)" System.Hydro(
+        @test_throws "Hydro 1 - max_storage (50.0) must be >= min_storage (200.0)" System.Hydro(
             d
         )
     end
@@ -91,7 +87,7 @@ DICT = Dict{String,Any}(
         d = deepcopy(DICT)
         d["min_generation"] = 500.0
         d["max_generation"] = 100.0
-        @test_throws r"Hydro 1 - max_generation \(100\.0\) must be >= min_generation \(500\.0\)" System.Hydro(
+        @test_throws "Hydro 1 - max_generation (100.0) must be >= min_generation (500.0)" System.Hydro(
             d
         )
     end

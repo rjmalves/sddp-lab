@@ -46,8 +46,9 @@ INFLOW_DICT = Dict{String,Any}(
         d = deepcopy(INFLOW_DICT)
         inflow = Scenarios.InflowScenarios(d)
         @test inflow isa Scenarios.InflowScenarios
-        @test inflow.stochastic_process isa StochasticProcess.Naive
-        @test length(inflow.stochastic_process) == 2
+        process = Scenarios.get_stochastic_process(inflow)
+        @test process isa StochasticProcess.Naive
+        @test size(process) == (2, 1)  # 2 hydros (fixture above), 1 season
     end
 
     @testset "inflow-valid-from-file" begin
@@ -82,7 +83,7 @@ INFLOW_DICT = Dict{String,Any}(
     @testset "inflow-invalid-key" begin
         d = deepcopy(INFLOW_DICT)
         pop!(d, "stochastic_process")
-        @test_throws r"inflow - key 'stochastic_process' not found" Scenarios.InflowScenarios(
+        @test_throws "inflow - key 'stochastic_process' not found" Scenarios.InflowScenarios(
             d
         )
     end
@@ -90,7 +91,7 @@ INFLOW_DICT = Dict{String,Any}(
     @testset "inflow-invalid-type" begin
         d = deepcopy(INFLOW_DICT)
         d["stochastic_process"] = nothing
-        @test_throws r"inflow - Key 'stochastic_process' .* can't be converted" Scenarios.InflowScenarios(
+        @test_throws "inflow - Key 'stochastic_process' (nothing) can't be converted" Scenarios.InflowScenarios(
             d
         )
     end

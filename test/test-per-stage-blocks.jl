@@ -579,11 +579,12 @@ end
     end
 
     # ---------------------------------------------------------------------------------
-    # 9. E2E with the 1dtoy_per_stage_blocks example case:
+    # 9. E2E with the 1dtoy variant with per-stage blocks (test/variants.jl):
     #    read_study -> build -> train -> simulate (verifies scenarios.jsonc is valid)
     # ---------------------------------------------------------------------------------
     @testset "e2e-1dtoy-per-stage-blocks-example" begin
-        pstb_example_dir = joinpath(@__DIR__, "..", "example", "1dtoy_per_stage_blocks")
+        # The 1dtoy with per-stage blocks and a load without `block` column
+        pstb_example_dir = __per_stage_blocks_toy(; block_loads = false)
         @test isdir(pstb_example_dir)
 
         study = SDDPlab.read_study(pstb_example_dir)
@@ -613,7 +614,7 @@ end
         engine = _pstb_make_engine(study.engine)
         fast_study = SDDPlab.Study(study.inputs, engine)
 
-        @suppress begin
+        violations = @suppress begin
             model = SDDPlab.build(fast_study, HiGHS.Optimizer)
             @test model !== nothing
 
@@ -658,7 +659,10 @@ end
                 @test block_indices_s3 == [1, 2, 3]
                 @test all(stage3_thermal[!, "block_duration_hours"] .== 240.0)
             end
+            __physics_violations(fast_study, artifact)
         end
+        # Every block must meet the node's load of 75 MW
+        __test_violations(violations)
     end
 
     # ---------------------------------------------------------------------------------
