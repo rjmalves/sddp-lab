@@ -30,6 +30,9 @@ INFLOW_DICT = Dict{String,Any}(
         inflow = Scenarios.InflowScenarios(d, e)
         @test typeof(inflow) === Scenarios.InflowScenarios
         @test length(e) == 0
+        process = Scenarios.get_stochastic_process(inflow)
+        @test process isa StochasticProcess.Naive
+        @test size(process) == (1, 1)  # 1 hydro, 1 season
     end
 
     @testset "inflow-invalid-key" begin
@@ -45,6 +48,6 @@ INFLOW_DICT = Dict{String,Any}(
         d["stochastic_process"] = nothing
         inflow = Scenarios.InflowScenarios(d, e)
         @test inflow === nothing
-        @test __has_error(e, "Key 'stochastic_process'")
+        @test __has_error(e, "Key 'stochastic_process' must be a Dict")
     end
 end

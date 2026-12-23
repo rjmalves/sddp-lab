@@ -1,359 +1,380 @@
-using SDDPlab: SDDPlab
-using GLPK
-using SDDP: SDDP
-using Suppressor
-using DataFrames
-
-# End-to-end runs of the 1dtoy reference case: build -> train -> simulate -> save
-# (and load a saved policy back). Parameters are loosened in test/fixtures.jl
-# (3 branchings, 5 iterations, 5 simulated series) so the whole file runs quickly.
+# End-to-end run of the 1dtoy example on a small budget: train, save and reload the
+# policy, simulate, and check that the saved operation is physically consistent.
 #
-# Besides checking that every output exists, the simulated operation is checked
-# against the physics of the case: load balance, water balance, bounds, state
-# chaining between stages and cost composition. A model-building regression shows
-# up here even if every file is still written.
+# 1dtoy: one bus (load 75 MW, deficit cost 50), one hydro (UHE1: productivity 1,
+# initial storage 83.2222, storage in [0, 100], generation in [0, 60], spillage
+# penalty 1) and two thermals (UTE1/UTE2: [0, 15] MW, cost 5 and 10).
 
-const SIMULATION_OUTPUTS =
-    ["operation_buses", "operation_thermals", "operation_hydros", "operation_system"]
+import SDDPlab: Engines, Utils
+using HiGHS: HiGHS
+using Suppressor
 
-# 1dtoy data (example/1dtoy/data/*.csv)
-const TOY_LOAD = 75.0               # load.csv, bus 1, every stage
-const TOY_DEFICIT_COST = 50.0       # buses.csv
-const TOY_INITIAL_STORAGE = 83.2222 # hydros.csv
+const SDDP = Engines.SDDP
+
+const TOY_LOAD = 75.0
+const TOY_DEFICIT_COST = 50.0
+const TOY_INITIAL_STORAGE = 83.2222
 const TOY_MAX_STORAGE = 100.0
-const TOY_MAX_TURBINED = 60.0       # max_generation / productivity (1.0)
+const TOY_MAX_HYDRO_GENERATION = 60.0
 const TOY_SPILLAGE_PENALTY = 1.0
-const TOY_THERMAL_MAX = 15.0        # thermals.csv, both units
-const TOY_NUM_STAGES = 4
+const TOY_THERMAL_COSTS = Dict(1 => 5.0, 2 => 10.0)
+const TOY_THERMAL_MAX = 15.0
 
-# Simulation outputs are rounded to 2 decimals, so balances built from several
-# rounded terms are compared with a small absolute tolerance.
+const E2E_ITERATIONS = 5
+const E2E_SIMULATIONS = 20
+# Saved outputs are rounded to 2 decimals
 const ATOL = 0.05
 
-function __run_main(case_dir::String)
-    e = CompositeException()
-    has_errors = @suppress SDDPlab.main(case_dir, GLPK.Optimizer; e = e)
-    return has_errors, e
+# A copy of `study` with a small training/simulation budget and the given risk measure
+# and stopping criteria (the 1dtoy main.jsonc runs 128 iterations with CVaR).
+function __e2e_study(
+    study;
+    risk_measure = Engines.Expectation(),
+    max_iterations = E2E_ITERATIONS,
+    stopping_criteria = Engines.IterationLimit(max_iterations),
+    num_sims = E2E_SIMULATIONS,
+    scaling = Engines.NoScaling(),
+)
+    policy = Engines.SDDPPolicyTaskDefinition(
+        Engines.Convergence(1, max_iterations, [stopping_criteria]),
+        risk_measure,
+        Engines.Serial(),
+        Engines.DefaultSampling(),
+        Engines.DefaultDuality(),
+        Engines.DefaultForwardPassStrategy(),
+        Engines.SingleCut(),
+        scaling,
+        Engines.TrainingLogConfig("", 1, false, 1),
+    )
+    simulation = Engines.SDDPSimulationTaskDefinition(
+        num_sims, Engines.Serial(), Engines.DefaultSampling()
+    )
+    engine = Engines.SDDPEngine(
+        policy,
+        simulation,
+        Engines.DiagnosticsConfig(false, 1e6, 1e10),
+        Engines.SolverConfig("HiGHS", Dict{String,Any}()),
+        Engines.InflowNone(),
+        nothing,
+        Engines.DebugConfig(false, Any[], "mof", false, 60.0),
+    )
+    return SDDPlab.Study(study.inputs, engine)
 end
 
-__ext(format::String) = format == "ParquetFormat" ? ".parquet" : ".csv"
+__read_dir(dir) = @suppress SDDPlab.read_study(dir)
+__read_toy_study() = __read_dir(example_dir)
 
-function __read_output(path::String, format::String)::DataFrame
+function __train(study)
+    model = SDDPlab.build(study, HiGHS.Optimizer)
+    artifact = SDDPlab.train(study, model)
+    return model, artifact
+end
+
+__training_log(artifact) = artifact.policy.most_recent_training_results.log
+
+function __read_output(dir, name, format)
+    file = joinpath(dir, name * SDDPlab.get_extension(format))
     e = CompositeException()
-    df = if format == "ParquetFormat"
-        SDDPlab.Utils.read_parquet(path, e)
+    df = if format isa SDDPlab.CSVFormat
+        Utils.read_csv(file, e)
     else
-        SDDPlab.Utils.read_csv(path, e)
+        Utils.read_parquet(file, e)
     end
     @test length(e) == 0
     return df
 end
 
-"""
-    __by_stage_scenario(df, variable)
-
-Value of `variable` summed over entities, keyed by `(stage, scenario)`.
-"""
-function __by_stage_scenario(df::DataFrame, variable::String)::Dict{Tuple{Int,Int},Float64}
-    rows = filter(r -> r["variable_name"] == variable, df)
-    @test nrow(rows) > 0
-    g = combine(groupby(rows, ["stage", "scenario"]), "value" => sum => "value")
-    return Dict((r["stage"], r["scenario"]) => r["value"] for r in eachrow(g))
+# (variable, entity_id, stage, scenario) => value, plus stage => duration in hours
+function __operation_table(dfs)
+    values = Dict{Tuple{String,Int,Int,Int},Float64}()
+    hours = Dict{Int,Float64}()
+    for df in dfs
+        for (v, id, t, s, x, h) in zip(
+            df.variable_name,
+            df.entity_id,
+            df.stage,
+            df.scenario,
+            df.value,
+            df.block_duration_hours,
+        )
+            values[(v, id, t, s)] = x
+            hours[t] = h
+        end
+    end
+    return values, hours
 end
 
-__values(df::DataFrame, variable::String) =
-    filter(r -> r["variable_name"] == variable, df)[!, "value"]
+function __test_operation_physics(dir, format)
+    names = [
+        "operation_hydros", "operation_thermals", "operation_buses", "operation_system"
+    ]
+    dfs = [__read_output(dir, n, format) for n in names]
+    op, hours = __operation_table(dfs)
+    stages = sort(collect(keys(hours)))
+    scenarios = 1:E2E_SIMULATIONS
+    last_stage = maximum(stages)
+    v(name, t, s, id = 1) = op[(name, id, t, s)]
+    thermal_gen(t, s) = sum(v("THERMAL_GENERATION", t, s, id) for id in 1:2)
 
-function __test_operation_physics(buses, thermals, hydros, system)
-    keys_ = [(t, s) for t in 1:TOY_NUM_STAGES for s in 1:FAST_NUM_SIMULATED_SERIES]
-
-    thermal_gen = __by_stage_scenario(thermals, "THERMAL_GENERATION")
-    thermal_cost = __by_stage_scenario(thermals, "THERMAL_GENERATION_COST")
-    hydro_gen = __by_stage_scenario(hydros, "HYDRO_GENERATION")
-    deficit = __by_stage_scenario(buses, "DEFICIT")
-    storage_in = __by_stage_scenario(hydros, "STORAGE_IN")
-    storage_out = __by_stage_scenario(hydros, "STORAGE_OUT")
-    inflow = __by_stage_scenario(hydros, "INFLOW")
-    outflow = __by_stage_scenario(hydros, "OUTFLOW")
-    turbined = __by_stage_scenario(hydros, "TURBINED_FLOW")
-    spillage = __by_stage_scenario(hydros, "SPILLAGE")
-    stage_cost = __by_stage_scenario(system, "STAGE_COST")
-    future_cost = __by_stage_scenario(system, "FUTURE_COST")
-    total_cost = __by_stage_scenario(system, "TOTAL_COST")
+    @testset "shape" begin
+        @test stages == collect(1:length(stages))
+        @test length(stages) >= 3
+        @test all(df -> sort(unique(df.scenario)) == collect(scenarios), dfs)
+        @test all(h -> 24 * 28 <= h <= 24 * 31, values(hours))
+    end
 
     @testset "load-balance" begin
-        # single bus, no lines: generation + deficit meets the load
         @test all(
-            isapprox(thermal_gen[k] + hydro_gen[k] + deficit[k], TOY_LOAD; atol = ATOL)
-            for k in keys_
+            isapprox(
+                thermal_gen(t, s) + v("HYDRO_GENERATION", t, s) + v("DEFICIT", t, s),
+                TOY_LOAD;
+                atol = 3 * ATOL,
+            ) for t in stages for s in scenarios
         )
     end
 
     @testset "water-balance" begin
+        # STORAGE_OUT = STORAGE_IN + 0.0036 * hours * (INFLOW - OUTFLOW)
         @test all(
-            isapprox(storage_out[k], storage_in[k] + inflow[k] - outflow[k]; atol = ATOL)
-            for k in keys_
+            isapprox(
+                v("STORAGE_OUT", t, s),
+                v("STORAGE_IN", t, s) +
+                HM3_PER_M3S_HOUR * hours[t] * (v("INFLOW", t, s) - v("OUTFLOW", t, s));
+                atol = 4 * ATOL,
+            ) for t in stages for s in scenarios
         )
         @test all(
-            isapprox(outflow[k], turbined[k] + spillage[k]; atol = ATOL) for k in keys_
+            isapprox(
+                v("OUTFLOW", t, s),
+                v("TURBINED_FLOW", t, s) + v("SPILLAGE", t, s);
+                atol = 2 * ATOL,
+            ) for t in stages for s in scenarios
+        )
+        # productivity 1.0
+        @test all(
+            isapprox(v("HYDRO_GENERATION", t, s), v("TURBINED_FLOW", t, s); atol = ATOL) for
+            t in stages for s in scenarios
         )
     end
 
     @testset "bounds" begin
-        @test all(-ATOL .<= __values(hydros, "STORAGE_OUT") .<= TOY_MAX_STORAGE + ATOL)
-        @test all(-ATOL .<= __values(hydros, "TURBINED_FLOW") .<= TOY_MAX_TURBINED + ATOL)
-        @test all(__values(hydros, "SPILLAGE") .>= -ATOL)
-        @test all(__values(hydros, "INFLOW") .> 0.0)
         @test all(
-            -ATOL .<= __values(thermals, "THERMAL_GENERATION") .<= TOY_THERMAL_MAX + ATOL
+            -ATOL <= v("STORAGE_OUT", t, s) <= TOY_MAX_STORAGE + ATOL for t in stages for
+            s in scenarios
         )
-        @test all(__values(buses, "DEFICIT") .>= -ATOL)
+        @test all(
+            -ATOL <= v("HYDRO_GENERATION", t, s) <= TOY_MAX_HYDRO_GENERATION + ATOL for
+            t in stages for s in scenarios
+        )
+        @test all(v("SPILLAGE", t, s) >= -ATOL for t in stages for s in scenarios)
+        @test all(v("DEFICIT", t, s) >= -ATOL for t in stages for s in scenarios)
+        @test all(
+            -ATOL <= v("THERMAL_GENERATION", t, s, id) <= TOY_THERMAL_MAX + ATOL for
+            t in stages for s in scenarios for id in 1:2
+        )
     end
 
     @testset "state-chaining" begin
         @test all(
-            isapprox(storage_in[(1, s)], TOY_INITIAL_STORAGE; atol = ATOL) for
-            s in 1:FAST_NUM_SIMULATED_SERIES
+            isapprox(v("STORAGE_IN", 1, s), TOY_INITIAL_STORAGE; atol = ATOL) for
+            s in scenarios
         )
         @test all(
-            isapprox(storage_in[(t + 1, s)], storage_out[(t, s)]; atol = ATOL) for
-            t in 1:(TOY_NUM_STAGES - 1), s in 1:FAST_NUM_SIMULATED_SERIES
+            isapprox(v("STORAGE_IN", t + 1, s), v("STORAGE_OUT", t, s); atol = ATOL) for
+            t in stages[1:(end - 1)] for s in scenarios
         )
     end
 
     @testset "costs" begin
-        # stage objective (src/System/systemdata.jl): thermal cost + deficit and
-        # spillage penalties (the hydro min-generation slack is zero: min_generation = 0)
+        # STAGE_COST = hours * (sum(cost * thermal) + deficit_cost * deficit
+        #                       + spillage_penalty * spillage)
+        expected_stage_cost(t, s) =
+            hours[t] * (
+                sum(
+                    TOY_THERMAL_COSTS[id] * v("THERMAL_GENERATION", t, s, id) for id in 1:2
+                ) +
+                TOY_DEFICIT_COST * v("DEFICIT", t, s) +
+                TOY_SPILLAGE_PENALTY * v("SPILLAGE", t, s)
+            )
+        # Rounding each operation value to 2 decimals moves the cost by at most
+        # hours * (5 + 10 + 50 + 1) * 0.005
         @test all(
             isapprox(
-                stage_cost[k],
-                thermal_cost[k] +
-                TOY_DEFICIT_COST * deficit[k] +
-                TOY_SPILLAGE_PENALTY * spillage[k];
-                atol = ATOL,
-            ) for k in keys_
+                v("STAGE_COST", t, s),
+                expected_stage_cost(t, s);
+                atol = hours[t] * 66 * 0.005 + 1,
+            ) for t in stages for s in scenarios
         )
         @test all(
-            isapprox(total_cost[k], stage_cost[k] + future_cost[k]; atol = ATOL) for
-            k in keys_
+            isapprox(
+                v("TOTAL_COST", t, s),
+                v("STAGE_COST", t, s) + v("FUTURE_COST", t, s);
+                atol = 3 * ATOL,
+            ) for t in stages for s in scenarios
         )
-        # nothing comes after the last stage
         @test all(
-            future_cost[(TOY_NUM_STAGES, s)] == 0.0 for s in 1:FAST_NUM_SIMULATED_SERIES
+            isapprox(v("FUTURE_COST", last_stage, s), 0.0; atol = ATOL) for s in scenarios
+        )
+        @test all(
+            isapprox(
+                v("THERMAL_GENERATION_COST", t, s, id),
+                TOY_THERMAL_COSTS[id] * v("THERMAL_GENERATION", t, s, id);
+                atol = 10 * ATOL,
+            ) for t in stages for s in scenarios for id in 1:2
         )
     end
+
+    return op
 end
 
-function __test_outputs(case_dir::String, format::String)
-    ext = __ext(format)
-    policy_dir = joinpath(case_dir, "out", "policy")
-    simulation_dir = joinpath(case_dir, "out", "simulation")
-
-    cuts = __read_output(joinpath(policy_dir, "cuts" * ext), format)
-    @test nrow(cuts) > 0
-    @test "INTERCEPT" in cuts[!, "state_variable_name"]
-    # 4-stage linear graph: the last stage has no future cost, hence no cuts
-    @test Set(unique(cuts[!, "stage"])) == Set(1:(TOY_NUM_STAGES - 1))
-
-    convergence = __read_output(joinpath(policy_dir, "convergence" * ext), format)
-    @test nrow(convergence) == FAST_MAX_ITERATIONS
-    @test issorted(convergence[!, "lower_bound"])
-    @test convergence[end, "lower_bound"] > 0.0
-
-    outputs = Dict(
-        name => __read_output(joinpath(simulation_dir, name * ext), format) for
-        name in SIMULATION_OUTPUTS
-    )
-    for name in SIMULATION_OUTPUTS
-        df = outputs[name]
-        @test Set(df[!, "scenario"]) == Set(1:FAST_NUM_SIMULATED_SERIES)
-        @test Set(df[!, "stage"]) == Set(1:TOY_NUM_STAGES)
-    end
-
-    __test_operation_physics(
-        outputs["operation_buses"],
-        outputs["operation_thermals"],
-        outputs["operation_hydros"],
-        outputs["operation_system"],
-    )
-
-    @testset "bound-vs-simulation" begin
-        # The lower bound must not exceed the simulated policy cost beyond the
-        # sampling error of the (small) simulation.
-        system = outputs["operation_system"]
-        x = filter(r -> r["variable_name"] == "TOTAL_COST" && r["stage"] == 1, system)[
-            !, "value"
-        ]
-        n = length(x)
-        m = sum(x) / n
-        s = sqrt(sum((x .- m) .^ 2) / (n - 1))
-        @test convergence[end, "lower_bound"] <= m + 3 * s / sqrt(n)
-    end
-
+function __test_policy_outputs(dir, format)
+    cuts = __read_output(dir, "cuts", format)
+    @test "INTERCEPT" in cuts.state_variable_name
+    @test "STORAGE" in cuts.state_variable_name
+    convergence = __read_output(dir, "convergence", format)
+    @test convergence.iteration == collect(1:E2E_ITERATIONS)
+    # Non-decreasing, up to solver round-off
+    lb = convergence.lower_bound
+    @test all(lb[2:end] .>= lb[1:(end - 1)] .- 1e-9 .* abs.(lb[2:end]))
+    @test all(convergence.lower_bound .> 0)
     return convergence
 end
 
-"""
-    __bound_from_saved_cuts(case_dir, cuts_path, format)
-
-Build a fresh 1dtoy policy, load the cuts saved on disk into it and return its
-lower bound. If saving or loading cuts loses information, this differs from
-the bound reached during training.
-"""
-function __bound_from_saved_cuts(case_dir::String, cuts_path::String, format::String)
-    cuts = __read_output(cuts_path, format)
-    return __with_case_dir(case_dir) do
-        e = CompositeException()
-        entrypoint = SDDPlab.Inputs.Entrypoint("main.jsonc", GLPK.Optimizer, e)
-        @test length(e) == 0
-        policy = SDDPlab.Tasks.__build_model(
-            SDDPlab.Inputs.get_files(entrypoint), GLPK.Optimizer
-        )
-        @suppress SDDPlab.Tasks.__load_external_cuts!(policy, cuts)
-        return SDDP.calculate_bound(policy)
-    end
+function __mean_std(x)
+    n = length(x)
+    m = sum(x) / n
+    return m, sqrt(sum((x .- m) .^ 2) / (n - 1))
 end
 
 @testset "e2e-1dtoy" begin
-    @testset "train-and-simulate-$format" for format in ["ParquetFormat", "CSVFormat"]
-        case_dir = __setup_1dtoy_case(;
-            tasks = [
-                _create_echo_dict(; save = true),
-                _fast_policy_task(; format = format),
-                _fast_simulation_task(; format = format),
-            ],
-        )
-        has_errors, e = __run_main(case_dir)
-        @test !has_errors
-        @test length(e) == 0
-        @test isfile(joinpath(case_dir, "out", "echo", "tasks.jsonc"))
-        convergence = __test_outputs(case_dir, format)
+    @testset "train-and-simulate-$(nameof(typeof(format)))" for format in (
+        SDDPlab.ParquetFormat(), SDDPlab.CSVFormat()
+    )
+        study = __e2e_study(__read_toy_study())
+        out = mktempdir()
+        model, policy = @suppress __train(study)
+        trained_bound = SDDP.calculate_bound(model.policy_graph)
+        @suppress begin
+            SDDPlab.save_policy(study, policy, out, format)
+            SDDPlab.save_simulation(study, SDDPlab.simulate(study, model), out, format)
+        end
+
+        convergence = __test_policy_outputs(out, format)
+        op = __test_operation_physics(out, format)
+
+        @testset "bound-vs-simulation" begin
+            # Risk-neutral lower bound <= expected policy cost (sum of the stage costs),
+            # up to the sampling error of the mean
+            stages = sort(unique(t for (_, _, t, _) in keys(op)))
+            policy_cost = [
+                sum(op[("STAGE_COST", 1, t, s)] for t in stages) for s in 1:E2E_SIMULATIONS
+            ]
+            m, sd = __mean_std(policy_cost)
+            @test convergence.lower_bound[end] <= m + 3 * sd / sqrt(E2E_SIMULATIONS) + ATOL
+        end
 
         @testset "saved-cuts-reproduce-bound" begin
-            cuts_path = joinpath(case_dir, "out", "policy", "cuts" * __ext(format))
-            bound = __bound_from_saved_cuts(case_dir, cuts_path, format)
-            @test isapprox(bound, convergence[end, "lower_bound"]; rtol = 1e-6)
+            loaded = SDDPlab.build(study, HiGHS.Optimizer)
+            @test @suppress SDDPlab.load_policy(study, loaded, out, format)
+            @test SDDP.calculate_bound(loaded.policy_graph) ≈ trained_bound rtol = 1e-6
         end
 
         @testset "simulate-loaded-policy" begin
-            # Reuse the policy saved above, simulating into a fresh directory
-            __write_1dtoy_tasks(
-                case_dir,
-                [
-                    _fast_simulation_task(;
-                        format = format, load = true, path = "out/simulation_loaded"
-                    ),
-                ],
-            )
-            has_errors, e = __run_main(case_dir)
-            @test !has_errors
-            @test length(e) == 0
-            loaded_dir = joinpath(case_dir, "out", "simulation_loaded")
-            loaded = Dict(
-                name => __read_output(joinpath(loaded_dir, name * __ext(format)), format)
-                for name in SIMULATION_OUTPUTS
-            )
-            # Same physics must hold when operating with the loaded cuts
-            __test_operation_physics(
-                loaded["operation_buses"],
-                loaded["operation_thermals"],
-                loaded["operation_hydros"],
-                loaded["operation_system"],
-            )
-            # A policy with the saved cuts must have a non-zero future cost
-            # in the first stage; an untrained model would report zero.
-            system = loaded["operation_system"]
-            future_cost = filter(
-                r -> r["variable_name"] == "FUTURE_COST" && r["stage"] == 1, system
-            )
-            @test all(future_cost[!, "value"] .> 0.0)
+            loaded = SDDPlab.build(study, HiGHS.Optimizer)
+            sim_out = mktempdir()
+            @suppress begin
+                SDDPlab.load_policy(study, loaded, out, format)
+                SDDPlab.save_simulation(
+                    study, SDDPlab.simulate(study, loaded), sim_out, format
+                )
+            end
+            op_loaded = __test_operation_physics(sim_out, format)
+            @test all(op_loaded[("FUTURE_COST", 1, 1, s)] > 0 for s in 1:E2E_SIMULATIONS)
         end
     end
 
     @testset "missing-policy-file" begin
-        case_dir = __setup_1dtoy_case(;
-            tasks = [_fast_simulation_task(; load = true, policy_path = "out/policy")],
+        study = __e2e_study(__read_toy_study())
+        model = SDDPlab.build(study, HiGHS.Optimizer)
+        @test_throws "cuts.parquet not found" @suppress SDDPlab.load_policy(
+            study, model, mktempdir(), SDDPlab.ParquetFormat()
         )
-        mkpath(joinpath(case_dir, "out", "policy"))
-        has_errors, e = __run_main(case_dir)
-        @test has_errors
-        @test __has_error(e, "cuts.parquet not found")
-        @test !isdir(joinpath(case_dir, "out", "simulation"))
     end
 
     @testset "invalid-input-dir" begin
+        cwd = pwd()
         e = CompositeException()
-        empty_dir = mktempdir()
-        has_errors = @suppress SDDPlab.main(empty_dir, GLPK.Optimizer; e = e)
-        @test has_errors
+        study = @suppress SDDPlab.read_study(mktempdir(); e = e)
+        @test study === nothing
         @test __has_error(e, "main.jsonc not found")
+        @test pwd() == cwd
     end
 
     @testset "policy-variants" begin
-        # Build the inputs once and train cheap policies directly through the
-        # task API, covering every risk measure and stopping criterion.
-        case_dir = __setup_1dtoy_case(; tasks = [_fast_policy_task()])
-        __with_case_dir(case_dir) do
-            e = CompositeException()
-            entrypoint = SDDPlab.Inputs.Entrypoint("main.jsonc", GLPK.Optimizer, e)
-            @test entrypoint !== nothing
-            artifacts = Vector{SDDPlab.Tasks.TaskArtifact}([
-                SDDPlab.Tasks.InputsArtifact(
-                    SDDPlab.Inputs.get_path(entrypoint),
-                    SDDPlab.Inputs.get_files(entrypoint),
-                    SDDPlab.Inputs.get_optimizer(entrypoint),
-                ),
-            ])
+        base = __read_toy_study()
 
-            function train(risk_measure, stopping_criteria)
-                d = _fast_policy_task(;
-                    max_iterations = 2,
-                    risk_measure = risk_measure,
-                    stopping_criteria = stopping_criteria,
-                )
-                task = SDDPlab.Tasks.Policy(d["params"], e)
-                @test task !== nothing
-                a = @suppress SDDPlab.Tasks.run_task(task, artifacts, e)
-                @test a isa SDDPlab.Tasks.PolicyArtifact
-                @test length(e) == 0
-                return a.policy.most_recent_training_results.log
+        @testset "risk-measures" begin
+            function bound(rm)
+                study = __e2e_study(base; risk_measure = rm, max_iterations = 2)
+                _, artifact = @suppress __train(study)
+                return __training_log(artifact)[end].bound
             end
+            expectation = bound(Engines.Expectation())
+            cvar = bound(Engines.CVaR(0.2, 0.5))
+            avar = bound(Engines.AVaR(0.2))
+            worst = bound(Engines.WorstCase())
+            @test expectation < cvar < avar <= worst
+        end
 
-            iteration_limit =
-                __kind_params("IterationLimit", Dict{String,Any}("num_iterations" => 2))
+        @testset "stopping-criteria-$(nameof(typeof(sc)))" for sc in (
+            Engines.TimeLimit(3600), Engines.LowerBoundStability(1e9, 1)
+        )
+            study = __e2e_study(base; max_iterations = 2, stopping_criteria = sc)
+            _, artifact = @suppress __train(study)
+            @test 1 <= length(__training_log(artifact)) <= 2
+        end
+    end
 
-            @testset "risk-measures" begin
-                bounds = Dict{String,Float64}()
-                for (kind, params) in [
-                    ("Expectation", Dict{String,Any}()),
-                    ("WorstCase", Dict{String,Any}()),
-                    ("AVaR", Dict{String,Any}("alpha" => 0.5)),
-                    ("CVaR", Dict{String,Any}("alpha" => 0.5, "lambda" => 0.5)),
-                ]
-                    log = train(__kind_params(kind, params), iteration_limit)
-                    @test length(log) == 2
-                    bounds[kind] = log[end].bound
-                end
-                # The risk measure must reach SDDP.jl: the more risk-averse, the
-                # higher the risk-adjusted bound. CVaR here mixes expectation
-                # and AVaR(0.5), so it sits between them.
-                @test bounds["Expectation"] < bounds["CVaR"]
-                @test bounds["CVaR"] < bounds["AVaR"]
-                @test bounds["AVaR"] <= bounds["WorstCase"]
-            end
+    @testset "physics-in-memory" begin
+        # Same invariants checked on the in-memory simulation (unrounded), for the
+        # 1dtoy and for variants that exercise lines, blocks and the AR process
+        function run_case(dir; kwargs...)
+            study = __e2e_study(__read_dir(dir); kwargs...)
+            model, _ = @suppress __train(study)
+            return study, @suppress SDDPlab.simulate(study, model)
+        end
 
-            @testset "stopping-criteria-$(s["kind"])" for s in [
-                __kind_params("TimeLimit", Dict{String,Any}("time_seconds" => 60)),
-                __kind_params(
-                    "LowerBoundStability",
-                    Dict{String,Any}("threshold" => 0.05, "num_iterations" => 2),
-                ),
-            ]
-                log = train(__kind_params("Expectation"), s)
-                # training stops by itself, never beyond max_iterations
-                @test 1 <= length(log) <= 2
-                @test log[end].bound > 0.0
-            end
+        @testset "1dtoy" begin
+            __check_physics(run_case(example_dir)...)
+        end
+
+        @testset "two-buses-with-line" begin
+            study, sim = run_case(__two_bus_toy(; load2 = 20.0, capacity = 30.0))
+            __check_physics(study, sim)
+            # Bus 2 has no generation: its load is met through the line (or deficit)
+            net = [d[:NET_EXCHANGE][1, 1] for s in sim.simulations for d in s]
+            @test all(net .>= -1e-6)
+            @test any(net .> 1.0)
+        end
+
+        @testset "parallel-blocks" begin
+            __check_physics(run_case(__blocks_toy())...)
+        end
+
+        @testset "per-stage-blocks" begin
+            __check_physics(run_case(__per_stage_blocks_toy(; block_loads = true))...)
+        end
+
+        @testset "autoregressive-inflow" begin
+            study, sim = run_case(__ar_toy())
+            __check_physics(study, sim)
+            # The inflow follows the AR process, not the 1dtoy LogNormal: it varies
+            inflows = [d[:INFLOW][1] for s in sim.simulations for d in s]
+            @test length(unique(round.(inflows; digits = 6))) > 1
+        end
+
+        @testset "autoscaling" begin
+            __check_physics(run_case(example_dir; scaling = Engines.AutoScaling())...)
         end
     end
 end

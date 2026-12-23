@@ -3,22 +3,28 @@ using SDDPlab
 
 include("utils.jl")
 
-example_dir = normpath(joinpath(@__DIR__, "..", "example", "1dtoy"))
-example_data_dir = joinpath(example_dir, "data")
-
+const example_dir = normpath(joinpath(@__DIR__, "..", "example", "1dtoy"))
+const example_data_dir = joinpath(example_dir, "data")
 
 test_files = __list_test_files(@__DIR__)
 
-# Each test file runs in its own module, so globals such as `DICT` or `BUSES`
-# never leak from one file into another and the run order does not matter.
+filter_pattern = get(ENV, "TEST_FILTER", "")
+if !isempty(filter_pattern)
+    test_files = filter(f -> occursin(filter_pattern, f), test_files)
+    @info "TEST_FILTER=\"$filter_pattern\" — running $(length(test_files)) test files"
+end
+
+# Each test file runs in its own module, so globals (fixture dicts, helpers, consts)
+# defined in one file cannot leak into or be overwritten by another file.
 function __include_isolated(tf::String)
     m = Module(Symbol(relpath(tf, @__DIR__)))
     Core.eval(m, :(using Test, SDDPlab))
-    Core.eval(m, :(example_dir = $example_dir; example_data_dir = $example_data_dir))
-    Base.include(m, joinpath(@__DIR__, "utils.jl"))
-    Base.include(m, joinpath(@__DIR__, "fixtures.jl"))
-    Base.include(m, tf)
-    return nothing
+    Core.eval(m, :(const example_dir = $example_dir))
+    Core.eval(m, :(const example_data_dir = $example_data_dir))
+    for helper in ("utils.jl", "variants.jl", "physics.jl")
+        Base.include(m, joinpath(@__DIR__, helper))
+    end
+    return Base.include(m, tf)
 end
 
 @testset "SDDPlab" begin

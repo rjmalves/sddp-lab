@@ -1,6 +1,5 @@
 
 function __list_test_files(test_dir)
-
     test_files = Vector{String}()
 
     for (root, dirs, files) in walkdir(test_dir)
@@ -16,7 +15,7 @@ end
 
 function __remove_key(d, k)
     out = copy(d)
-    delete!(out, k)
+    return delete!(out, k)
 end
 
 function __modif_key(d, k, v)
@@ -25,18 +24,13 @@ function __modif_key(d, k, v)
     return out
 end
 
-# Deep copy: the lab's constructors replace nested dicts with built objects
-# in place, so a shallow copy lets one test corrupt the fixture of the next.
+# Deep copy: constructors replace nested dicts with built objects in place, so a
+# shallow copy would let one test corrupt the shared fixture used by the next.
 function __renew(d)
     return (deepcopy(d), CompositeException())
 end
 
-"""
-    __has_error(e, needle)
-
-True if any error collected in `e` mentions `needle`. Invalid-input tests use it
-to assert *why* a build failed, not only that it returned `nothing`.
-"""
+# True when any exception collected in `e` mentions `needle`.
 function __has_error(e::CompositeException, needle::AbstractString)::Bool
     return any(x -> occursin(needle, sprint(showerror, x)), e.exceptions)
 end

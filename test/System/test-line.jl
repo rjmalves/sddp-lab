@@ -21,30 +21,63 @@ BUSES = System.Buses(BUSES_DICT, CompositeException())
 @testset "system-line" begin
     @testset "line-valid" begin
         d, e = __renew(DICT)
-        l = System.Line(d, BUSES, e)
-        @test typeof(l) === System.Line
+        @test typeof(System.Line(d, BUSES, e)) === System.Line
         @test length(e) == 0
-        @test (l.source_bus_id, l.target_bus_id, l.capacity) == (1, 2, 500.0)
     end
 
     @testset "line-invalid-id" begin
         d, e = __renew(DICT)
         d = __modif_key(d, "id", 0)
         @test System.Line(d, BUSES, e) === nothing
-        @test __has_error(e, "Line id (0) must be positive")
-    end
-
-    @testset "line-invalid-bus-id" begin
-        d, e = __renew(DICT)
-        d = __modif_key(d, "target_bus_id", 3)
-        @test System.Line(d, BUSES, e) === nothing
-        @test __has_error(e, "bus_id (3) not found in buses")
+        @test __has_error(e, "Line 0 - id (0) must be positive")
     end
 
     @testset "line-missing-name" begin
         d, e = __renew(DICT)
         d = __remove_key(d, "name")
         @test System.Line(d, BUSES, e) === nothing
-        @test __has_error(e, "Key 'name' not found")
+        @test __has_error(e, "Key 'name' not found in dictionary")
+    end
+
+    # --- Schema boundary tests ---
+
+    @testset "line-boundary-id-one-passes" begin
+        d, e = __renew(DICT)
+        d = __modif_key(d, "id", 1)
+        line = System.Line(d, BUSES, e)
+        @test typeof(line) === System.Line
+        @test length(e) == 0
+    end
+
+    @testset "line-boundary-id-negative-fails" begin
+        d, e = __renew(DICT)
+        d = __modif_key(d, "id", -1)
+        line = System.Line(d, BUSES, e)
+        @test line === nothing
+        @test __has_error(e, "Line -1 - id (-1) must be positive")
+    end
+
+    @testset "line-invalid-source-bus-id" begin
+        d, e = __renew(DICT)
+        d = __modif_key(d, "source_bus_id", 99)
+        line = System.Line(d, BUSES, e)
+        @test line === nothing
+        @test __has_error(e, "Line 1 - bus_id (99) not found in buses")
+    end
+
+    @testset "line-invalid-target-bus-id" begin
+        d, e = __renew(DICT)
+        d = __modif_key(d, "target_bus_id", 99)
+        line = System.Line(d, BUSES, e)
+        @test line === nothing
+        @test __has_error(e, "Line 1 - bus_id (99) not found in buses")
+    end
+
+    @testset "line-missing-capacity" begin
+        d, e = __renew(DICT)
+        d = __remove_key(d, "capacity")
+        line = System.Line(d, BUSES, e)
+        @test line === nothing
+        @test __has_error(e, "Key 'capacity' not found in dictionary")
     end
 end

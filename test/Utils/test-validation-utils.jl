@@ -66,27 +66,27 @@ DICT = Dict("a" => 1, "b" => "string", "c" => [[1, 2], [3, 4]])
     end
 
     @testset "validate_file" begin
+        cd(example_dir)
+
         e = CompositeException()
-        __with_case_dir(example_dir) do
         filename = "main.jsonc"
         @test Utils.__validate_file!(filename, e) == true
 
         filename = "non-existent-file"
         @test Utils.__validate_file!(filename, e) == false
         @test e.exceptions[1].msg == "$filename not found!"
-        end
     end
 
     @testset "validate_directory" begin
+        cd(example_dir)
+
         e = CompositeException()
-        __with_case_dir(example_dir) do
         dirname = "data"
         @test Utils.__validate_directory!(dirname, e) == true
 
         dirname = "non-existent-file"
         @test Utils.__validate_directory!(dirname, e) == false
         @test e.exceptions[1].msg == "$dirname not found!"
-        end
     end
 
     @testset "dataframe_to_dict" begin

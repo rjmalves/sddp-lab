@@ -15,7 +15,14 @@ const REPORT_ONLY = "--report-only" in ARGS
 const NUMERIC_ARGS = filter(a -> !startswith(a, "--"), ARGS)
 const MIN_COVERAGE = isempty(NUMERIC_ARGS) ? 90.0 : parse(Float64, NUMERIC_ARGS[1])
 
-REPORT_ONLY || Pkg.test("SDDPlab"; coverage = true)
+# Coverage is reported even when some test fails, so the failure does not hide it.
+tests_passed = REPORT_ONLY || try
+    Pkg.test("SDDPlab"; coverage = true)
+    true
+catch err
+    @error "Test suite failed" exception = err
+    false
+end
 
 # Coverage.jl is only needed here, so keep it out of the package environment
 Pkg.activate(; temp = true)
@@ -43,6 +50,7 @@ if !REPORT_ONLY
     end
 end
 
+tests_passed || exit(1)
 if percent < MIN_COVERAGE
     println("Coverage below the $(MIN_COVERAGE)% minimum")
     exit(1)
