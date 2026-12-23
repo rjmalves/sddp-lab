@@ -133,23 +133,27 @@ function __per_stage_blocks_toy(; block_loads = true)
 end
 
 """
-Inflow given by a lag-1 periodic AutoRegressive process (4 seasons) instead of the
-1dtoy Naive LogNormal marginals.
+Inflow given by a periodic AutoRegressive process with `seasons` seasons (4 by default)
+instead of the 1dtoy Naive LogNormal marginals. `coefficients(s)` gives the AR
+coefficients of season `s` (lag 1 with 0.6 by default; a longer vector raises the order
+of that season), and there is one initial value per lag of the highest order.
 """
-function __ar_toy()
+function __ar_toy(; seasons = 4, coefficients = s -> [0.6])
+    max_lag = maximum(length(coefficients(s)) for s in 1:seasons)
     return __toy_variant() do data
         __write_scenarios(data; process = "AutoRegressive")
         models = join(
             [
-                """{ "season": $s, "coefficients": [0.6], "residual_variance": 0.64,
-                     "scale_parameters": [40.0, 8.0] }""" for s in 1:4
+                """{ "season": $s, "coefficients": $(coefficients(s)),
+                     "residual_variance": 0.64, "scale_parameters": [40.0, 8.0] }""" for
+                s in 1:seasons
             ],
             ", ",
         )
         copulas = join(
             [
                 "{ \"season\": $s, \"kind\": \"GaussianCopula\", \"parameters\": [[1.0]] }"
-                for s in 1:4
+                for s in 1:seasons
             ],
             ", ",
         )
@@ -158,7 +162,7 @@ function __ar_toy()
             """
             {
               "marginal_models": [
-                { "id": 1, "initial_values": [40.0], "models": [ $models ] }
+                { "id": 1, "initial_values": $(fill(40.0, max_lag)), "models": [ $models ] }
               ],
               "copulas": [ $copulas ]
             }

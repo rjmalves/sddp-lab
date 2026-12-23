@@ -231,9 +231,11 @@ function __test_policy_outputs(dir, format)
     @test "STORAGE" in cuts.state_variable_name
     convergence = __read_output(dir, "convergence", format)
     @test convergence.iteration == collect(1:E2E_ITERATIONS)
-    # Non-decreasing, up to solver round-off
-    lb = convergence.lower_bound
-    @test all(lb[2:end] .>= lb[1:(end - 1)] .- 1e-9 .* abs.(lb[2:end]))
+    # The lower bound is not required to be non-decreasing: SDDP.jl's default cut
+    # selection may delete a cut that the bound computation needed, so the bound can drop
+    # between iterations (seen in about 1 of 10 trainings of the 1dtoy). The final bound
+    # is checked against the simulation (bound-vs-simulation) and against the saved cuts
+    # (saved-cuts-reproduce-bound).
     @test all(convergence.lower_bound .> 0)
     return convergence
 end
@@ -309,8 +311,11 @@ end
         base = __read_toy_study()
 
         @testset "risk-measures" begin
+            # The order only holds once the bounds have converged: with 2 iterations
+            # AVaR(0.2) could still be below CVaR. The 1dtoy bounds are stable from about
+            # 10 iterations on (about 0.1 s of training per measure).
             function bound(rm)
-                study = __e2e_study(base; risk_measure = rm, max_iterations = 2)
+                study = __e2e_study(base; risk_measure = rm, max_iterations = 10)
                 _, artifact = @suppress __train(study)
                 return __training_log(artifact)[end].bound
             end

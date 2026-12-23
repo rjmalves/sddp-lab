@@ -5,8 +5,8 @@ const SP_LABEL = "stochastic_process"
 # Copulas 1.0.1 rejects d=1 copulas ("a public copula requires dimension d >= 2"), so the
 # 1-hydro examples cannot build in this environment (pre-existing at baseline 77809b7).
 # The fixture is derived as a 2-hydro model: duplicate the marginal model, identity copulas.
-function __sp_params(example::String)
-    params = cd(joinpath(@__DIR__, "..", "..", "example", example, "data")) do
+function __sp_params(data_dir::String)
+    params = cd(data_dir) do
         Utils.read_jsonc("inflow_scenarios.jsonc")
     end
     second = deepcopy(params["marginal_models"][1])
@@ -31,8 +31,14 @@ function __sp_build(sp_d::Dict{String,Any})
     )
 end
 
-NAIVE_PARAMS = __sp_params("1dtoy")
-AR_PARAMS = __sp_params("1dsin_ar")
+NAIVE_PARAMS = __sp_params(example_data_dir)
+# 1dtoy with a periodic AR inflow over 12 seasons, order 2 in season 2 and 1 in the
+# others (see test/variants.jl)
+AR_PARAMS = __sp_params(
+    joinpath(
+        __ar_toy(; seasons = 12, coefficients = s -> s == 2 ? [0.6, 0.2] : [0.6]), "data"
+    ),
+)
 
 @testset "stochastic-process" begin
     @testset "naive-valid" begin

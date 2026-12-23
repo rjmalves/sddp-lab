@@ -168,10 +168,12 @@ MULTI_VALUE_LOAD_DICT = Dict{String,Any}(
     end
 
     @testset "deterministic-load-from-file-with-blocks" begin
-        cd(joinpath(example_dir, "..", "load_blocks", "data")) do
+        # 1dtoy with peak/shoulder/offpeak blocks (see test/variants.jl)
+        cd(joinpath(__blocks_toy(), "data")) do
             load = Scenarios.DeterministicLoad(Dict{String,Any}("file" => "load.csv"))
             @test load isa Scenarios.DeterministicLoad
-            @test load.values[1].block_name == "peak"
+            @test Set(v.block_name for v in load.values) ==
+                Set(["peak", "shoulder", "offpeak"])
             @test isnothing(Scenarios.check_consistency(load))
         end
     end
